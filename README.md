@@ -2,6 +2,8 @@
 
 Inspect a saved Beckhoff TwinCAT 3 project from Codex, Claude Code or another local stdio MCP client. Open a system or PLC project to see which files it includes, which references could be resolved and the SHA-256 of each file and of the project manifest. The Python 3.12+ reader runs without XAE, an ADS route or a PLC.
 
+The 1.0 release candidate includes the offline source server and an optional read-only ADS observer for Windows. The release notes describe supported platforms, client verification and hardware qualification. [Release notes](docs/release-notes.md) · [Install the release wheel](docs/client-walkthrough.md#install-and-check-the-wheel)
+
 ## Quick start for coding agents
 
 Use Python 3.12+ and uv. Clone the repository if needed, then run these commands from its root. The default installation is sufficient for offline work.

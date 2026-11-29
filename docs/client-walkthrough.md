@@ -4,12 +4,13 @@ The bundled `PermissiveCell` has Packaging and Transfer PLCs. Each has a `MAIN` 
 
 ## Install and check the wheel
 
-From this checkout with Python 3.12+ and uv, build the wheel and install it into a fresh environment. Use the following commands in Windows PowerShell.
+Download the wheel attached to the matching GitHub release into the current directory. From a source checkout, you can build the same package version locally with `uv build --wheel --out-dir .`. The commands below create a fresh Python 3.12 environment and install the specific wheel you selected. [Release downloads](https://github.com/sergiogallegos/twincat-project-mcp/releases)
+
+On Windows, run these commands in PowerShell.
 
 ```powershell
-uv build --wheel
 uv venv .venv-example --python 3.12
-$wheel = (Get-Item dist/twincat_project_mcp-0.1.0a1-py3-none-any.whl).FullName
+$wheel = (Get-Item twincat_project_mcp-1.0.0rc1-py3-none-any.whl).FullName
 uv pip install --python .venv-example/Scripts/python.exe $wheel
 $server = (Get-Item .venv-example/Scripts/twincat-project-mcp.exe).FullName
 & .venv-example/Scripts/twincat-project-mcp-doctor.exe
@@ -18,9 +19,8 @@ $server = (Get-Item .venv-example/Scripts/twincat-project-mcp.exe).FullName
 Use these commands on Linux.
 
 ```sh
-uv build --wheel
 uv venv .venv-example --python 3.12
-uv pip install --python .venv-example/bin/python dist/twincat_project_mcp-0.1.0a1-py3-none-any.whl
+uv pip install --python .venv-example/bin/python ./twincat_project_mcp-1.0.0rc1-py3-none-any.whl
 server="$(pwd)/.venv-example/bin/twincat-project-mcp"
 .venv-example/bin/twincat-project-mcp-doctor
 ```

@@ -789,7 +789,7 @@ wheels = [
 
 [[package]]
 name = "twincat-project-mcp"
-version = "0.1.0a1"
+version = "1.0.0rc1"
 source = { editable = "." }
 dependencies = [
     { name = "anyio" },

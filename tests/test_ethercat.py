@@ -1,9 +1,8 @@
 """Exercise the installed observer with a synthetic, fixed two-station EtherCAT topology."""
 
 import asyncio
-import sysconfig
+import sys
 from pathlib import Path
-from shutil import which
 
 import pytest
 from mcp import ClientSession, StdioServerParameters, stdio_client
@@ -59,11 +58,19 @@ class Connection:
 @pytest.mark.parametrize("available", [True, False])
 def test_installed_ethercat_observer(tmp_path: Path, available: bool) -> None:
     (tmp_path / "pyads.py").write_text(FAKE_ADAPTER)
-    exe = which("twincat-ads-observer", path=sysconfig.get_path("scripts"))
-    assert exe
+    # Replace the Windows-only adapter loader inside the stdio child on every test platform.
+    launcher = tmp_path / "synthetic_observer.py"
+    launcher.write_text(
+        "import pyads\n"
+        "from unittest.mock import patch\n"
+        "from twincat_project_mcp.observer import main\n"
+        "with patch('twincat_project_mcp.ads_diagnostics.load_pyads', return_value=pyads):\n"
+        "    main()\n"
+    )
     params = StdioServerParameters(
-        command=exe,
+        command=sys.executable,
         args=[
+            str(launcher),
             "--net-id",
             MASTER,
             "--ethercat-master",
@@ -72,7 +79,7 @@ def test_installed_ethercat_observer(tmp_path: Path, available: bool) -> None:
             "--ethercat-slave",
             "1002",
         ],
-        env={"PYTHONPATH": str(tmp_path), "FIELD_SERVICE": "available" if available else "absent"},
+        env={"FIELD_SERVICE": "available" if available else "absent"},
     )
 
     async def check() -> None:

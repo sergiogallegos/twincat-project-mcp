@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "twincat-project-mcp"
-version = "0.1.0a1"
-description = "Offline inspection of saved Beckhoff TwinCAT 3 source files over MCP"
+version = "1.0.0rc1"
+description = "Inspect saved TwinCAT 3 projects and observe a configured Windows ADS target over MCP"
 keywords = ["beckhoff", "twincat", "plc", "mcp", "coding-agents"]
 readme = "README.md"
 requires-python = ">=3.12"

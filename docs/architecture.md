@@ -1,6 +1,6 @@
 # twincat-project-mcp design and architecture
 
-**Architecture and milestone plan · 28 November 2026**. The [README](../README.md) describes the implemented scaffold.
+This design records the original milestones of 28 November 2026. For the shipped tool contract and current qualification scope, see the [README](../README.md) and [1.0 release notes](release-notes.md).
 
 The product goal is to make everyday Beckhoff engineering work easier through whichever MCP-capable agent an engineer uses. Codex, Claude Code and other clients should be able to discover the same tools and follow the same evidence from a question to the source. An engineer should be able to ask in the language of the project without knowing our tool names, internal IDs or TwinCAT’s XML layout.
 
@@ -53,7 +53,7 @@ These comparisons use the maintainers’ published interfaces and safety documen
 | **TechIndustryX/twincat-agent** | Combines TwinCAT coding rules, local XAE automation and a remote InfoSys documentation and symbol service. Its guided validation sequence gives an agent domain context. Rules in an agent guide depend on the client following them. The project uses PolyForm Noncommercial. | Treat documentation lookup as an independent, explicitly connected service. Keep project queries and source local by default. Independently author rules and examples for the proposed MIT project. [Workflow, services and license](https://github.com/TechIndustryX/twincat-agent) |
 | **Adonuu TwinCatMcp** | Its source, runtime and automation scopes are the closest product precedent. The file reader is portable in concept, while the documented NuGet distribution targets Windows x64. The server audits changes. Its three runtime toggles are adjustable through MCP, and source edits and builds fall outside those gates. | Retain the three scopes as dependency and process boundaries. Ship the portable scope independently. Give the launcher sole authority over enabled capabilities and targets. [Repository and package information](https://github.com/Adonuu/TwinCAT-MCP) · [Safety policy](https://github.com/Adonuu/TwinCAT-MCP/blob/main/docs/SAFETY.md) |
 
-## Release boundary
+## Original v0.1 release boundary
 
 | Input or operation | v0.1 behavior |
 | --- | --- |
