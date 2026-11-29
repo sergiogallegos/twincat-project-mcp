@@ -1,0 +1,7 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup><Name>Packaging</Name></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Signals.TcGVL"/>
+    <Compile Include="MAIN.TcPOU"/>
+  </ItemGroup>
+</Project>

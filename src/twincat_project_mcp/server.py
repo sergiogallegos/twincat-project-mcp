@@ -2,6 +2,7 @@
 
 import argparse
 from collections.abc import Sequence
+from importlib.resources import as_file, files
 from pathlib import Path
 from typing import Any, Literal
 
@@ -72,7 +73,16 @@ class InspectionServer(FastMCP):
     """Supply structured errors at the SDK dispatch boundary, including invalid inputs."""
 
     def __init__(self, source: Source) -> None:
-        super().__init__("twincat-project-mcp")
+        instructions = (
+            "Inspect the saved launch snapshot. Use get_project for its identity, list_inventory "
+            "with kind=projects for PLC paths, and search_project with that PLC filter. Verify a "
+            "hit with read_object using its object ID, section, line and snapshot hash. Check "
+            "diagnostics and coverage for missing evidence. Cite file and section-relative line."
+            if source.snapshot_sha256
+            else "Inspect the selected saved file. Use get_project to discover its sections, "
+            "search_project for literal matches and read_object to verify section-relative lines."
+        )
+        super().__init__("twincat-project-mcp", instructions=instructions)
         self.source = source
 
     def _failure(self, code: ErrorCode, hint: str) -> CallToolResult:
@@ -194,10 +204,16 @@ def create_server(
 def main() -> None:
     """Run a local MCP server until the stdio client disconnects."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--project", required=True, type=Path)
+    selection = parser.add_mutually_exclusive_group(required=True)
+    selection.add_argument("--project", type=Path)
+    selection.add_argument(
+        "--example", action="store_true", help="Inspect the bundled two-PLC cell"
+    )
     parser.add_argument("--compare-project", type=Path)
     parser.add_argument("--root", type=Path, help="Local root shared by the selected inputs")
     args = parser.parse_args()
+    if args.example and args.root and not args.compare_project:
+        parser.error("--root requires an explicitly selected project")
     try:
 
         def load(path: Path) -> Snapshot | CapturedProject:
@@ -207,7 +223,12 @@ def main() -> None:
                 raise ValueError("invalid_path: the entry must be inside the selected root")
             return capture(path)
 
-        project = load(args.project)
+        if args.example:
+            sample = files("twincat_project_mcp").joinpath("samples", "PermissiveCell")
+            with as_file(sample) as directory:
+                project = capture_project(directory / "Cell.tsproj")
+        else:
+            project = load(args.project)
         candidate = load(args.compare_project) if args.compare_project else None
         server = create_server(project, candidate)
     except ValueError as exc:

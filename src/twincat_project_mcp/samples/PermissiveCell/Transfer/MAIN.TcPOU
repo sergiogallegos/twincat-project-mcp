@@ -1,0 +1,5 @@
+<TcPlcObject><POU Name="MAIN">
+  <Declaration><![CDATA[PROGRAM MAIN]]></Declaration>
+  <Implementation><ST><![CDATA[// Publish the saved permissive expression.
+Signals.StartPermissive := Signals.BufferAvailable;]]></ST></Implementation>
+</POU></TcPlcObject>

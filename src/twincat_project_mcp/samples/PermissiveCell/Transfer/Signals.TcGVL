@@ -1,0 +1,6 @@
+<TcPlcObject><GVL Name="Signals">
+  <Declaration><![CDATA[VAR_GLOBAL
+    BufferAvailable : BOOL;
+    StartPermissive : BOOL;
+END_VAR]]></Declaration>
+</GVL></TcPlcObject>

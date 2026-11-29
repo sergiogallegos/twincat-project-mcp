@@ -2,16 +2,21 @@
 
 Inspect a saved Beckhoff TwinCAT 3 project from Codex, Claude Code or another local stdio MCP client. Open a system or PLC project to see which files it includes, which references could be resolved and the SHA-256 of each file and of the project manifest. The Python 3.12+ reader runs without XAE, an ADS route or a PLC.
 
-## First read
+## Quick start for coding agents
 
-From this checkout, use uv to install the locked development environment and exercise the actual stdio server with the bundled synthetic program.
+Use Python 3.12+ and uv. Clone the repository if needed, then run these commands from its root. The default installation is sufficient for offline work.
 
 ```sh
-uv sync --locked
-uv run twincat-project-mcp-doctor
+git clone https://github.com/sergiogallegos/twincat-project-mcp.git
+cd twincat-project-mcp
 ```
 
-Expect a PASS with the hash of `MAIN.TcPOU`. To check your own input, pass `--project /absolute/path/to/MAIN.TcPOU`. Compare its reported digest with `Get-FileHash -Algorithm SHA256` on Windows or `sha256sum` on Linux.
+```sh
+uv sync --locked --no-dev
+uv run --no-sync twincat-project-mcp-doctor --json
+```
+
+Exit code zero with `ok: true` and `example_verified: true` means the installed server found and read both Packaging source lines. The result includes the package version and the seven-file snapshot’s hash. Omit `--json` for human-readable output. To verify a real input, pass `--project <absolute-path>` and inspect the reference counts.
 
 Configure your client's stdio launcher with the absolute path to `.venv/Scripts/twincat-project-mcp.exe` on Windows or `.venv/bin/twincat-project-mcp` on Linux. The server captures its inputs at startup. Restart it to inspect a new saved revision.
 
@@ -20,13 +25,13 @@ Configure your client's stdio launcher with the absolute path to `.venv/Scripts/
   "mcpServers": {
     "twincat-project": {
       "command": "C:/path/to/twincat-project-mcp/.venv/Scripts/twincat-project-mcp.exe",
-      "args": ["--project", "C:/path/to/MAIN.TcPOU"]
+      "args": ["--example"]
     }
   }
 }
 ```
 
-This is the JSON form for clients using `mcpServers`. For Codex, register the same executable and arguments with `codex mcp add twincat-project -- <executable> --project <absolute-file>`. Ask “Where is `ready` declared and which line sets it?” when using the bundled example.
+Ask **“In the packaging PLC, where is the start permissive declared, and which condition sets it?”** For your own checkout, replace `--example` with `--project` and the absolute entry path. The walkthrough covers wheel installation, Codex and Claude Code registration, expected evidence, and how to recognize an incomplete answer. [Client and agent walkthrough](docs/client-walkthrough.md)
 
 ## Inspect a project
 

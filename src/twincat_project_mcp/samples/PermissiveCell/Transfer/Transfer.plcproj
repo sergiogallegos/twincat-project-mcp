@@ -1,0 +1,7 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup><Name>Transfer</Name></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Signals.TcGVL"/>
+    <Compile Include="MAIN.TcPOU"/>
+  </ItemGroup>
+</Project>

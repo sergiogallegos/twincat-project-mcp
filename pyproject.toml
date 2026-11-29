@@ -6,6 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "twincat-project-mcp"
 version = "0.1.0a1"
 description = "Offline inspection of saved Beckhoff TwinCAT 3 source files over MCP"
+keywords = ["beckhoff", "twincat", "plc", "mcp", "coding-agents"]
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
@@ -14,6 +15,10 @@ dependencies = ["defusedxml>=0.7.1,<1", "mcp>=1.26,<2", "pydantic>=2.11,<3"]
 
 [project.optional-dependencies]
 ads = ["pyads>=3.4,<4; sys_platform == 'win32'"]
+
+[project.urls]
+Repository = "https://github.com/sergiogallegos/twincat-project-mcp"
+Documentation = "https://github.com/sergiogallegos/twincat-project-mcp/blob/main/docs/client-walkthrough.md"
 
 [dependency-groups]
 dev = ["pytest>=8,<10", "ruff>=0.11,<1", "pyright>=1.1.400,<2", "types-defusedxml"]
@@ -27,7 +32,7 @@ twincat-carton-probe = "twincat_project_mcp.ads_probe:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-twincat_project_mcp = ["samples/*.TcPOU"]
+twincat_project_mcp = ["samples/*.TcPOU", "samples/PermissiveCell/*.tsproj", "samples/PermissiveCell/*/*.plcproj", "samples/PermissiveCell/*/*.TcGVL", "samples/PermissiveCell/*/*.TcPOU"]
 
 [tool.ruff]
 target-version = "py312"

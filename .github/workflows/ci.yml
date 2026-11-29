@@ -44,4 +44,30 @@ jobs:
         run: python -m pip install dist/*.whl pytest "$MCP_SPEC"
       - run: python -m pip check
       - run: python -m pytest
-      - run: twincat-project-mcp-doctor
+      - name: Read the installed example in an isolated network namespace
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          python_path="$(command -v python)"
+          sudo unshare --net -- sudo -u "$(id -un)" -- "$python_path" -m twincat_project_mcp.doctor
+      - name: Read the installed example with Python outbound traffic blocked
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $pythonPath = (Get-Command python.exe).Source
+          $ruleName = "TwinCAT-wheel-probe-$env:GITHUB_RUN_ID"
+          Set-NetFirewallProfile -Profile Domain,Private,Public -Enabled True
+          New-NetFirewallRule -Name $ruleName -DisplayName $ruleName -Direction Outbound -Action Block -Program $pythonPath -Profile Any | Out-Null
+          try {
+            # An outbound block must deny the connect locally (WSAEACCES), even without a remote peer.
+            & $pythonPath -c "import socket; s = socket.socket(); s.settimeout(4); assert s.connect_ex(('192.0.2.1', 443)) == 10013"
+            if ($LASTEXITCODE) { throw "Python outbound block was not verified" }
+            & $pythonPath -m twincat_project_mcp.doctor
+            if ($LASTEXITCODE) { throw "Offline doctor failed" }
+          } finally {
+            Remove-NetFirewallRule -Name $ruleName
+          }
+      - name: Verify clean uninstall on the disposable runner
+        run: |
+          python -m pip uninstall -y twincat-project-mcp
+          python -c "from importlib.util import find_spec; from shutil import which; assert find_spec('twincat_project_mcp') is None; assert all(which(n) is None for n in ('twincat-project-mcp', 'twincat-project-mcp-doctor', 'twincat-carton-probe'))"

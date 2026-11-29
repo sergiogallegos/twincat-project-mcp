@@ -1,0 +1,6 @@
+<TcSmProject>
+  <Project><Plc>
+    <Project Name="Packaging" PrjFilePath="Packaging\Packaging.plcproj"/>
+    <Project Name="Transfer" PrjFilePath="Transfer\Transfer.plcproj"/>
+  </Plc></Project>
+</TcSmProject>
