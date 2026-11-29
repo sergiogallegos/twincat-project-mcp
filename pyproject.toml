@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE"]
-dependencies = ["defusedxml>=0.7.1,<1", "mcp>=1.16,<2", "pydantic>=2.11,<3"]
+dependencies = ["defusedxml>=0.7.1,<1", "mcp>=1.26,<2", "pydantic>=2.11,<3"]
 
 [project.optional-dependencies]
 ads = ["pyads>=3.4,<4; sys_platform == 'win32'"]

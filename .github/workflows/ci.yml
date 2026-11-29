@@ -39,7 +39,9 @@ jobs:
           name: wheel
           path: dist
       - shell: bash
-        run: python -m pip install dist/*.whl pytest
+        env:
+          MCP_SPEC: ${{ matrix.os == 'ubuntu-latest' && matrix.python == '3.12' && 'mcp==1.26.0' || 'mcp' }}
+        run: python -m pip install dist/*.whl pytest "$MCP_SPEC"
       - run: python -m pip check
       - run: python -m pytest
       - run: twincat-project-mcp-doctor

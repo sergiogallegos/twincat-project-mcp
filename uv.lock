@@ -813,7 +813,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "defusedxml", specifier = ">=0.7.1,<1" },
-    { name = "mcp", specifier = ">=1.16,<2" },
+    { name = "mcp", specifier = ">=1.26,<2" },
     { name = "pyads", marker = "sys_platform == 'win32' and extra == 'ads'", specifier = ">=3.4,<4" },
     { name = "pydantic", specifier = ">=2.11,<3" },
 ]

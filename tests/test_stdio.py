@@ -46,6 +46,16 @@ def test_installed_stdio_contract() -> None:
                 matches = Matches.model_validate(result.structuredContent)
                 assert matches.source == summary.source
                 assert [hit.section for hit in matches.hits] == ["declaration", "implementation"]
+                first = await session.call_tool(
+                    "search_project", {"request": {"query": "ready", "limit": 1}}
+                )
+                page = Matches.model_validate(first.structuredContent)
+                assert page.next_cursor and page.hits == matches.hits[:1]
+                second = await session.call_tool(
+                    "search_project", {"request": {"query": "ready", "cursor": page.next_cursor}}
+                )
+                last = Matches.model_validate(second.structuredContent)
+                assert last.hits == matches.hits[1:] and last.next_cursor is None
                 diff = await session.call_tool("compare_projects", {})
                 assert Comparison.model_validate(diff.structuredContent).same_bytes
                 invalid = await session.call_tool("search_project", {"request": {"query": ""}})

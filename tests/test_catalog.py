@@ -16,6 +16,8 @@ from twincat_project_mcp.catalog import (
     build_catalog,
 )
 from twincat_project_mcp.core import SearchInput
+from twincat_project_mcp.errors import InspectionError
+from twincat_project_mcp.server import InspectionFailure
 from twincat_project_mcp.snapshot import capture_project
 
 
@@ -155,4 +157,131 @@ def test_project_lookup_over_stdio(tmp_path: Path) -> None:
                 window = ObjectWindow.model_validate(result.structuredContent)
                 assert window.member == hit.member and window.lines == (hit.excerpt,)
 
+                async def failure(name: str, args: dict, code: str) -> None:
+                    failed = await session.call_tool(name, args)
+                    assert failed.isError
+                    payload = InspectionFailure.model_validate(failed.structuredContent)
+                    block = failed.content[0]
+                    assert block.type == "text"
+                    assert InspectionFailure.model_validate_json(block.text) == payload
+                    assert payload.error.code == code and payload.error.hint
+                    assert payload.error.source.snapshot_sha256 == hit.member.source.snapshot_sha256
+
+                await failure(
+                    "read_object",
+                    {"request": {"object_id": "0" * 64, "section": "declaration"}},
+                    "unknown_object",
+                )
+                await failure(
+                    "read_object",
+                    {
+                        "request": {
+                            "object_id": hit.member.object_id,
+                            "section": "implementation",
+                            "snapshot_sha256": "0" * 64,
+                        }
+                    },
+                    "snapshot_mismatch",
+                )
+                await failure(
+                    "search_project",
+                    {"request": {"query": "heartbeat", "cursor": "broken"}},
+                    "invalid_cursor",
+                )
+                await failure(
+                    "search_project",
+                    {"request": {"query": "heartbeat", "plc": "missing"}},
+                    "unknown_project",
+                )
+                await failure(
+                    "search_project",
+                    {"request": {"query": "heartbeat", "limit": 0}},
+                    "invalid_request",
+                )
+                await failure(
+                    "search_project",
+                    {"request": {"query": "heartbeat", "extra": 1}},
+                    "invalid_request",
+                )
+                await failure("get_project", {"extra": True}, "invalid_request")
+                assert not (await session.call_tool("get_project", {})).isError
+
     asyncio.run(check())
+
+
+def test_page_through_both_owners_and_sections(tmp_path: Path) -> None:
+    entry = _system(tmp_path)
+    lines = "\n".join(f"signal := {i};" for i in range(131))
+    _write(
+        tmp_path,
+        "Shared.TcPOU",
+        f'<TcPlcObject><POU Name="Main"><Method Name="Publish">'
+        f"<Declaration>METHOD signal</Declaration><Implementation><ST>{lines}</ST>"
+        "</Implementation></Method></POU></TcPlcObject>",
+    )
+    catalog = build_catalog(capture_project(entry))
+    request = SearchInput(query="signal", kind="method", limit=1)
+    page = catalog.find(request)
+    assert page.searched_objects == 2
+    assert page.next_cursor and page.hits[0].section == "declaration"
+    cursor = page.next_cursor
+    hits = list(page.hits)
+    while page.next_cursor:
+        page = catalog.find(request.model_copy(update={"cursor": page.next_cursor, "limit": 100}))
+        hits.extend(page.hits)
+    assert [(hit.member.plc, hit.section, hit.line) for hit in hits] == [
+        (plc, section, line)
+        for plc in ("Left.plcproj", "Right.plcproj")
+        for section, count in (("declaration", 1), ("implementation", 131))
+        for line in range(1, count + 1)
+    ]
+    for change in (
+        {"query": "different"},
+        {"plc": "Right.plcproj"},
+        {"section": "implementation"},
+        {"kind": "POU"},
+        {"cursor": cursor[:-1] + "!"},
+    ):
+        with pytest.raises(InspectionError, match="invalid_cursor"):
+            catalog.find(request.model_copy(update={"cursor": cursor, **change}))
+    filtered = catalog.find(
+        SearchInput(query="signal", kind="Method", plc="Right.plcproj", section="declaration")
+    )
+    assert filtered.searched_objects == 1 and filtered.next_cursor is None
+    assert [h.member.plc for h in filtered.hits] == ["Right.plcproj"]
+    assert filtered.unresolved_references == 1
+    with (tmp_path / "Shared.TcPOU").open("ab") as stream:
+        stream.write(b"\n")
+    newer = build_catalog(capture_project(entry))
+    with pytest.raises(InspectionError, match="snapshot_mismatch"):
+        newer.find(request.model_copy(update={"cursor": cursor}))
+
+
+def test_same_named_objects_return_their_own_lines(tmp_path: Path) -> None:
+    entry = _system(tmp_path)
+    for plc in ("Left", "Right"):
+        _write(
+            tmp_path,
+            f"{plc}.plcproj",
+            f'<Project><ItemGroup><Compile Include="{plc}/MAIN.TcPOU"/></ItemGroup></Project>',
+        )
+        _write(
+            tmp_path,
+            f"{plc}/MAIN.TcPOU",
+            f'<TcPlcObject><POU Name="MAIN"><Declaration>'
+            f"PROGRAM MAIN\n(* {plc} owner *)</Declaration></POU></TcPlcObject>",
+        )
+    catalog = build_catalog(capture_project(entry))
+    hits = catalog.find(SearchInput(query="owner")).hits
+    assert len(hits) == 2 and hits[0].member.source.sha256 != hits[1].member.source.sha256
+    for plc, hit in zip(("Left", "Right"), hits, strict=True):
+        assert hit.member.name == "MAIN" and hit.member.plc == f"{plc}.plcproj"
+        assert hit.member.source.file == f"{plc}/MAIN.TcPOU" and hit.member.object_id
+        section = catalog.read(
+            ObjectRead(
+                object_id=hit.member.object_id, section="declaration", first_line=hit.line, count=1
+            )
+        )
+        assert section.source == hit.member.source and section.lines == (f"(* {plc} owner *)",)
+        with pytest.raises(InspectionError, match="unsupported_section"):
+            catalog.read(ObjectRead(object_id=hit.member.object_id, section="implementation"))

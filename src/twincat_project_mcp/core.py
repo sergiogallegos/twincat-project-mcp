@@ -1,6 +1,7 @@
 """Bounded offline inspection of one launch-selected TwinCAT XML file."""
 
 import re
+from collections.abc import Sequence
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -11,7 +12,9 @@ from defusedxml import ElementTree as SafeXML
 from defusedxml.common import DefusedXmlException
 from pydantic import BaseModel, ConfigDict, Field
 
+from twincat_project_mcp.errors import InspectionError
 from twincat_project_mcp.local_files import read_local
+from twincat_project_mcp.paging import decode_cursor, encode_cursor
 
 MAX_BYTES = 2 * 1024 * 1024
 FORMATS = (".tsproj", ".plcproj", ".tcpou", ".tcgvl", ".tcdut")
@@ -81,6 +84,22 @@ class SearchInput(Record):
 
     query: str = Field(min_length=1, max_length=256)
     limit: int = Field(default=20, ge=1, le=100)
+    section: Literal["declaration", "implementation"] | None = None
+    kind: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=64,
+        description="Case-insensitive object kind, e.g. POU, Method or GVL.",
+    )
+    plc: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=4096,
+        description="Exact PLC path from list_inventory (project entries only).",
+    )
+    cursor: str | None = Field(
+        default=None, max_length=256, description="Previous next_cursor for this query and filters."
+    )
 
 
 class Hit(Record):
@@ -117,6 +136,7 @@ class Matches(Record):
     scope: Literal["top_level_declaration_and_st"] = "top_level_declaration_and_st"
     hits: tuple[Hit, ...]
     truncated: bool
+    next_cursor: str | None = None
 
 
 class Comparison(Record):
@@ -146,7 +166,10 @@ def parse_xml(data: bytes) -> Element:
                     root = node
             else:
                 depth -= 1
-    except (ParseError, DefusedXmlException, LookupError) as exc:
+    except ParseError as exc:
+        line, column = exc.position
+        raise ValueError(f"invalid_project: malformed XML at line {line}, column {column}") from exc
+    except (DefusedXmlException, LookupError) as exc:
         raise ValueError("invalid_project: malformed or disallowed XML") from exc
     if root is None:
         raise ValueError("invalid_project: empty XML")
@@ -265,7 +288,59 @@ def read_object(snapshot: Snapshot, request: ReadInput) -> SourceWindow:
                     i for i, line in enumerate(page, request.first_line) if len(line) > 1024
                 ),
             )
-    raise ValueError("unsupported_section: select a section reported by get_project")
+    raise InspectionError(
+        "unsupported_section", "Select an available section from the object's inventory."
+    )
+
+
+def search_page(
+    objects: Sequence[tuple[str, Snapshot]], request: SearchInput, revision: str
+) -> tuple[list[tuple[int, Hit]], str | None]:
+    """Read a page of matching lines in deterministic object and section order.
+
+    Args:
+        objects: Eligible object locators and their pinned source projections.
+        request: Search filters, page size and optional continuation.
+        revision: Manifest digest or single-file SHA-256.
+
+    Returns:
+        Matching lines with their object index and an optional next-page cursor.
+
+    Raises:
+        InspectionError: The supplied cursor belongs to another snapshot or search.
+    """
+    query_hash = sha256(request.model_dump_json(exclude={"cursor", "limit"}).encode()).hexdigest()
+    first, section_start, line_start = decode_cursor(request.cursor, revision, query_hash)
+    pattern = re.compile(re.escape(request.query), re.IGNORECASE)
+    hits: list[tuple[int, Hit]] = []
+    empty: set[tuple[str, str]] = set()
+    for idx in range(first, len(objects)):
+        locator, obj = objects[idx]
+        location = obj.source.file, locator
+        if location in empty:
+            continue
+        initial_count = len(hits)
+        for section_idx, section in enumerate(obj.sections):
+            if request.section and section.kind != request.section:
+                continue
+            if idx == first and section_idx < section_start:
+                continue
+            start = line_start if idx == first and section_idx == section_start else 1
+            lines = section.text.splitlines()
+            for i in range(start - 1, len(lines)):
+                if match := pattern.search(lines[i]):
+                    if len(hits) == request.limit:
+                        return hits, encode_cursor(revision, query_hash, (idx, section_idx, i + 1))
+                    excerpt_start = max(0, match.start() - 70)
+                    hit = Hit(
+                        section=section.kind,
+                        line=i + 1,
+                        excerpt=lines[i][excerpt_start : excerpt_start + 400],
+                    )
+                    hits.append((idx, hit))
+        if len(hits) == initial_count and (idx != first or request.cursor is None):
+            empty.add(location)
+    return hits, None
 
 
 def search(snapshot: Snapshot, request: SearchInput) -> Matches:
@@ -278,18 +353,18 @@ def search(snapshot: Snapshot, request: SearchInput) -> Matches:
     Returns:
         One hit per matching line in section order.
     """
-    hits: list[Hit] = []
-    pattern = re.compile(re.escape(request.query), re.IGNORECASE)
-    for section in snapshot.sections:
-        for number, line in enumerate(section.text.splitlines(), start=1):
-            if match := pattern.search(line):
-                if len(hits) == request.limit:
-                    return Matches(source=snapshot.source, hits=tuple(hits), truncated=True)
-                start = max(0, match.start() - 70)
-                hits.append(
-                    Hit(section=section.kind, line=number, excerpt=line[start : start + 400])
-                )
-    return Matches(source=snapshot.source, hits=tuple(hits), truncated=False)
+    if request.plc is not None:
+        raise InspectionError("unknown_project", "Omit the PLC filter for a single source file.")
+    eligible = request.kind is None or request.kind.casefold() == snapshot.kind.casefold()
+    hits, cursor = search_page(
+        [("", snapshot)] if eligible else [], request, snapshot.source.sha256
+    )
+    return Matches(
+        source=snapshot.source,
+        hits=tuple(hit for _, hit in hits),
+        truncated=cursor is not None,
+        next_cursor=cursor,
+    )
 
 
 def compare(before: Snapshot, after: Snapshot) -> Comparison:

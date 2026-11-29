@@ -121,6 +121,8 @@ Manifest v1 uses zero-based structural locators. Both separators are accepted in
 
 Target seven named tools, including optional comparison. All except capability discovery read the session snapshot. Provide versioned input and output schemas, bounded `structuredContent` and a compatible text representation. Reject unknown argument fields. Return expected domain failures as MCP tool errors with `isError`, a machine-readable code, retryability and a short hint. Reserve protocol errors for protocol failures. [MCP tools specification](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)
 
+The implemented search cursor identifies the next matching object, section and one-based line in capture order. Its version, source revision, filter digest and checksum let the reader validate it without retaining per-client state. Page size can change between calls. A project response reports the eligible object count and retains whole-manifest coverage counts. Tool error payloads accompany the MCP error flag and use the same source identity as successful inspection. The README documents the shipped tools and their request fields. [Current contract](../README.md#inspect-a-project)
+
 | Tool | Inputs | What an engineer gets |
 | --- | --- | --- |
 | `get_capabilities` | None | Contract and reader versions, source mode, selected entry basename, capture policy, supported formats, configured limits and available tools. |

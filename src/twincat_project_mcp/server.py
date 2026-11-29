@@ -1,11 +1,14 @@
 """Local stdio transport for the offline reader."""
 
 import argparse
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from mcp.server.fastmcp import FastMCP
-from mcp.types import ToolAnnotations
+from mcp.server.fastmcp.exceptions import ToolError
+from mcp.types import CallToolResult, ContentBlock, TextContent, ToolAnnotations
+from pydantic import ValidationError
 
 from twincat_project_mcp.catalog import (
     CatalogPage,
@@ -23,6 +26,7 @@ from twincat_project_mcp.core import (
     Record,
     SearchInput,
     Snapshot,
+    Source,
     SourceWindow,
     Summary,
     capture,
@@ -31,6 +35,7 @@ from twincat_project_mcp.core import (
     search,
     summarize,
 )
+from twincat_project_mcp.errors import ErrorCode, InspectionError
 from twincat_project_mcp.local_files import local_path
 from twincat_project_mcp.snapshot import (
     CapturedProject,
@@ -48,6 +53,65 @@ class Capabilities(Record):
     follows_references: bool = False
 
 
+class ErrorDetail(Record):
+    """A recovery hint tied to the selected offline source."""
+
+    code: ErrorCode
+    hint: str
+    source: Source
+    retryable: bool = False
+
+
+class InspectionFailure(Record):
+    """Structured payload for an unsuccessful MCP inspection call."""
+
+    error: ErrorDetail
+
+
+class InspectionServer(FastMCP):
+    """Supply structured errors at the SDK dispatch boundary, including invalid inputs."""
+
+    def __init__(self, source: Source) -> None:
+        super().__init__("twincat-project-mcp")
+        self.source = source
+
+    def _failure(self, code: ErrorCode, hint: str) -> CallToolResult:
+        payload = InspectionFailure(error=ErrorDetail(code=code, hint=hint, source=self.source))
+        return CallToolResult(
+            isError=True,
+            structuredContent=payload.model_dump(),
+            content=[TextContent(type="text", text=payload.model_dump_json())],
+        )
+
+    # The v1 SDK dispatcher accepts CallToolResult directly although FastMCP's annotation omits it.
+    async def call_tool(  # pyright: ignore[reportIncompatibleMethodOverride]
+        self, name: str, arguments: dict[str, Any]
+    ) -> Sequence[ContentBlock] | dict[str, Any] | CallToolResult:
+        """Dispatch a tool, preserving its success schema and formatting expected failures."""
+        if name in {"list_inventory", "read_object", "search_project"}:
+            if set(arguments) != {"request"} or not isinstance(arguments.get("request"), dict):
+                return self._failure("invalid_request", "Pass one object under the request key.")
+        elif name in {"get_project", "get_capabilities", "compare_projects"} and arguments:
+            return self._failure("invalid_request", "Call this tool with an empty argument object.")
+        try:
+            return await super().call_tool(name, arguments)
+        except ToolError as exc:
+            cause = exc.__cause__
+            if isinstance(cause, InspectionError):
+                return self._failure(cause.code, cause.hint)
+            if isinstance(cause, ValidationError):
+                issue = cause.errors(include_url=False, include_context=False, include_input=False)[
+                    0
+                ]
+                if issue["type"] == "extra_forbidden":
+                    return self._failure(
+                        "invalid_request", "Remove fields outside the tool schema."
+                    )
+                field = ".".join(str(part)[:64] for part in issue["loc"][:4])
+                return self._failure("invalid_request", f"Check {field}: {issue['msg'][:180]}.")
+            raise
+
+
 def create_server(
     project: Snapshot | CapturedProject, candidate: Snapshot | CapturedProject | None = None
 ) -> FastMCP:
@@ -60,10 +124,10 @@ def create_server(
     Returns:
         A configured offline MCP server.
     """
-    app = FastMCP("twincat-project-mcp")
     hints = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
     graph = project if isinstance(project, CapturedProject) else None
     entry = project.entry if isinstance(project, CapturedProject) else project
+    app = InspectionServer(entry.source)
 
     @app.tool(annotations=hints)
     def get_capabilities() -> Capabilities:
@@ -102,7 +166,7 @@ def create_server(
 
         @app.tool(name="search_project", annotations=hints)
         def search_members(request: SearchInput) -> ProjectMatches:
-            """Find literal text in captured PLC objects, including nested methods and actions."""
+            """Search by literal, PLC path, kind and section. Resume with next_cursor."""
             return catalog.find(request)
     else:
 

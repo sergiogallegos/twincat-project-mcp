@@ -13,7 +13,6 @@ from pydantic import Field
 from twincat_project_mcp.core import (
     MSBUILD,
     Hit,
-    Matches,
     ReadInput,
     Record,
     SearchInput,
@@ -23,8 +22,9 @@ from twincat_project_mcp.core import (
     object_sections,
     parse_xml,
     read_object,
-    search,
+    search_page,
 )
+from twincat_project_mcp.errors import InspectionError
 from twincat_project_mcp.snapshot import (
     CapturedProject,
     FileRow,
@@ -88,6 +88,7 @@ class ObjectRead(ReadInput):
     """Read one section of the object ID returned by inventory or search."""
 
     object_id: str = Field(pattern=r"^[0-9a-f]{64}$")
+    snapshot_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
 class ProjectHit(Hit):
@@ -109,6 +110,8 @@ class ProjectMatches(Record):
     scope: Literal["captured_declarations_and_st"] = "captured_declarations_and_st"
     hits: tuple[ProjectHit, ...]
     truncated: bool
+    next_cursor: str | None = None
+    searched_objects: int = 0
     unresolved_references: int
     coverage_notes: int
 
@@ -166,35 +169,43 @@ class ProjectCatalog:
 
     def read(self, request: ObjectRead) -> ObjectWindow:
         """Read by in-memory object identity using the original section coordinates."""
+        if request.snapshot_sha256 and request.snapshot_sha256 != self.project.snapshot_sha256:
+            raise InspectionError("snapshot_mismatch", "Look up the object on this snapshot.")
         obj = self.objects.get(request.object_id)
         if obj is None:
-            raise ValueError("unknown_object: select an object ID from this project's inventory")
+            raise InspectionError(
+                "unknown_object", "Select an object ID from this project's inventory."
+            )
         member, snapshot = obj
         return ObjectWindow(**read_object(snapshot, request).model_dump(), member=member)
 
     def find(self, request: SearchInput) -> ProjectMatches:
         """Search captured object sections with bounded output and membership provenance."""
-        hits: list[ProjectHit] = []
-        scanned: dict[tuple[str, str], Matches] = {}
-        truncated = False
-        for row in self.rows:
-            if row.object_id is None:
-                continue
-            remaining = request.limit - len(hits)
-            location = row.source.file, row.locator
-            if location not in scanned:
-                scanned[location] = search(self.objects[row.object_id][1], request)
-            result = scanned[location]
-            hits.extend(
-                ProjectHit(**hit.model_dump(), member=row) for hit in result.hits[:remaining]
+        eligible = [
+            (row, snapshot)
+            for row, snapshot in self.objects.values()
+            if (request.plc is None or row.plc == request.plc)
+            and (request.kind is None or row.kind.casefold() == request.kind.casefold())
+            and row.sections
+            and (request.section is None or request.section in row.sections)
+        ]
+        hits, cursor = search_page(
+            [(row.locator, obj) for row, obj in eligible], request, self.project.snapshot_sha256
+        )
+        if (
+            request.plc
+            and not eligible
+            and not any(r.category == "projects" and r.plc == request.plc for r in self.rows)
+        ):
+            raise InspectionError(
+                "unknown_project", "Use the exact PLC path from project inventory."
             )
-            if result.truncated or len(result.hits) > remaining:
-                truncated = True
-                break
         return ProjectMatches(
             source=self.project.entry.source,
-            hits=tuple(hits),
-            truncated=truncated,
+            hits=tuple(ProjectHit(**hit.model_dump(), member=eligible[i][0]) for i, hit in hits),
+            truncated=cursor is not None,
+            next_cursor=cursor,
+            searched_objects=len(eligible),
             unresolved_references=self.project.diagnostic_count,
             coverage_notes=sum(r.category == "coverage" for r in self.rows),
         )
