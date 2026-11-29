@@ -7,6 +7,14 @@ from typing import Literal
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 
+from twincat_project_mcp.catalog import (
+    CatalogPage,
+    CatalogRequest,
+    ObjectRead,
+    ObjectWindow,
+    ProjectMatches,
+    build_catalog,
+)
 from twincat_project_mcp.core import (
     FORMATS,
     Comparison,
@@ -26,10 +34,7 @@ from twincat_project_mcp.core import (
 from twincat_project_mcp.local_files import local_path
 from twincat_project_mcp.snapshot import (
     CapturedProject,
-    InventoryPage,
-    InventoryRequest,
     capture_project,
-    inventory,
 )
 
 
@@ -83,22 +88,33 @@ def create_server(
         return result
 
     if graph is not None:
-        selected = graph
+        catalog = build_catalog(graph)
 
         @app.tool(annotations=hints)
-        def list_inventory(request: InventoryRequest) -> InventoryPage:
-            """Page the captured PLC source manifest, declared references or diagnostics."""
-            return inventory(selected, request)
+        def list_inventory(request: CatalogRequest) -> CatalogPage:
+            """Page the manifest, PLC members, tasks, library declarations or coverage notes."""
+            return catalog.page(request)
 
-    @app.tool(name="read_object", annotations=hints)
-    def read_section(request: ReadInput) -> SourceWindow:
-        """Read a one-based line window of the selected object's declaration or ST body."""
-        return read_object(entry, request)
+        @app.tool(name="read_object", annotations=hints)
+        def read_member(request: ObjectRead) -> ObjectWindow:
+            """Read a section by object ID from a project search or inventory result."""
+            return catalog.read(request)
 
-    @app.tool(annotations=hints)
-    def search_project(request: SearchInput) -> Matches:
-        """Search the selected object's top-level declaration and ST body for a literal."""
-        return search(entry, request)
+        @app.tool(name="search_project", annotations=hints)
+        def search_members(request: SearchInput) -> ProjectMatches:
+            """Find literal text in captured PLC objects, including nested methods and actions."""
+            return catalog.find(request)
+    else:
+
+        @app.tool(name="read_object", annotations=hints)
+        def read_section(request: ReadInput) -> SourceWindow:
+            """Read a one-based line window of the selected object's declaration or ST body."""
+            return read_object(entry, request)
+
+        @app.tool(name="search_project", annotations=hints)
+        def search_entry(request: SearchInput) -> Matches:
+            """Search the selected object's top-level declaration and ST body for a literal."""
+            return search(entry, request)
 
     if candidate is not None:
         right = candidate.entry if isinstance(candidate, CapturedProject) else candidate
@@ -129,9 +145,10 @@ def main() -> None:
 
         project = load(args.project)
         candidate = load(args.compare_project) if args.compare_project else None
+        server = create_server(project, candidate)
     except ValueError as exc:
         parser.exit(1, f"{exc}\n")
-    create_server(project, candidate).run(transport="stdio")
+    server.run(transport="stdio")
 
 
 if __name__ == "__main__":

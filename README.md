@@ -36,18 +36,24 @@ Pass a saved system or PLC project to the same launcher. To verify a project bef
 uv run twincat-project-mcp-doctor --project /checkout/plc/Cell.tsproj
 ```
 
-References resolve relative to the declaring file. By default, capture stays inside the entry file’s directory. If the project intentionally includes a sibling folder, pass `--root /checkout` to authorize the common parent. The doctor reports the entry hash, manifest hash, captured file count and unresolved reference count. In your client, ask “Which files contributed to this snapshot, and which references could you not resolve?”
+By default, capture stays inside the entry file’s directory. If the project includes a sibling folder, pass `--root /checkout` to authorize the common parent. The doctor reports the entry hash, manifest hash, captured file count and unresolved reference count.
 
 | Tool | Result |
 | --- | --- |
 | `get_capabilities` | Supported formats, scope and whether a comparison input was selected. |
 | `get_project` | Entry identity, object kind, visible sections and direct references. For project entries, includes the manifest hash and counts of captured files and unresolved references. |
-| `list_inventory` | For project entries, page through `files`, `references` or `diagnostics`. Each page identifies its manifest. |
-| `read_object` | A line window in the top-level declaration or ST implementation, with its file hash and any clipped line numbers. |
-| `search_project` | Case-insensitive literal matching in those sections, with one-based line numbers, excerpts and a truncation flag. |
+| `list_inventory` | Page through files, references, diagnostics, projects, instances, tasks, libraries, objects or coverage notes. Each page identifies its manifest. |
+| `read_object` | For project entries, pass the object ID from a search or inventory result. Returns the requested section lines, owning PLC, file hash and locator. For a single source file, select its top-level section directly. |
+| `search_project` | Case-insensitive literal search in captured declarations and ST implementations, including nested methods and actions. Each project hit identifies the object and one-based section line. |
 | `compare_projects` | Enabled by `--compare-project <second-file>`. Returns both file hashes and the fields that changed in the supported projection. |
 
-From a `.tsproj`, capture follows explicit PLC project paths. From each `.plcproj`, it follows literal, unconditional compile items for `.TcPOU`, `.TcGVL`, `.TcDUT`, `.TcTTO` and `.TcIO`. The last two contribute raw bytes. Missing members, unhandled imports and conditional compile items appear in diagnostics. The manifest covers these reference forms. System I/O configuration and split XTI branches need additional reader support. For line search or a comparison preview, select the individual source files. Cross-file lookup and comparison are on the [task board](docs/agents/board.md).
+From a `.tsproj`, capture follows explicit PLC project paths and recognized split PLC descriptors. For example, a PLC project with `File="Cell.xti"` resolves under `_Config/PLC`. Its `PrjFilePath` resolves relative to that XTI. From each `.plcproj`, capture follows literal, unconditional compile items for POUs, GVLs, DUTs, PLC tasks and interfaces. Task inventory distinguishes system tasks, PLC tasks and their saved program calls. Library rows show saved references and placeholder resolutions.
+
+When a search is empty, check its unresolved-reference and coverage counts. Use `list_inventory` with `diagnostics` for missing or unsupported references and `coverage` for unreadable object layouts and graphical bodies. The search scope is declarations and Structured Text. System I/O mappings and graph-wide comparison are outside the current reader.
+
+### Try the public CartonPLC demo
+
+Open `plc/CartonCell.tsproj` and ask **“Where is the status array declared, where does the heartbeat advance, and where is the array published?”** In revision `172b616`, the declaration is on line 5 of the `GVL_HMI` declaration. In the `PublishStatus` method, implementation line 13 advances word 9 and line 17 publishes the array. These are section-relative lines. The links open the corresponding XML lines. Starting at `plc/CartonPLC/CartonPLC.plcproj` yields the same three source locations. [Public demo repository](https://github.com/sergiogallegos/demo-twincat) · [Status declaration](https://github.com/sergiogallegos/demo-twincat/blob/172b616/plc/CartonPLC/GVL_HMI.TcGVL#L8) · [Heartbeat and publication](https://github.com/sergiogallegos/demo-twincat/blob/172b616/plc/CartonPLC/FB_CartonCell.TcPOU#L308-L312)
 
 Capture accepts local regular files up to 2 MiB each, 32 MiB and 2,048 files in total. It rejects DTDs and links, and compares two captures before serving a session. Restart the server after a save to inspect the new revision. Requested source excerpts are visible to the MCP client you choose.
 

@@ -12,7 +12,9 @@ For example, an engineer reviewing Beckhoff’s ADS sample should be able to sta
 
 ## First implementation phase
 
-The server accepts one saved entry at launch and optionally a second for comparison. For system and PLC projects, it captures a bounded graph of explicit PLC source references. Agents can page through file hashes, reference declarations and unresolved edges. Literal line search, object reads and comparison previews currently operate on the selected entries. The next reader milestone adds ownership and source locations for cross-file lookup.
+The server accepts one saved entry at launch and optionally a second for comparison. For system and PLC projects, it captures a bounded graph of explicit PLC source references. The engineering index reads those captured bytes and qualifies each object by owning PLC, relative file and structural locator. Search results and section reads cite the same file hash and snapshot. Comparison previews currently cover entry files.
+
+A bare PLC `Project/@File` in a system project resolves under `_Config/PLC`. A supported `TcSmItem/Project/@PrjFilePath` then resolves relative to that XTI. Capture applies the same root checks to both edges. The reader recognizes this PLC descriptor layout and leaves I/O XTI interpretation to a later milestone. [Example system project](https://github.com/chris-k84/Xts_Library/blob/HEAD/XtsOpenProject/XtsOpenProject.tsproj) · [Corresponding PLC descriptor](https://github.com/chris-k84/Xts_Library/blob/HEAD/XtsOpenProject/_Config/PLC/XtsControl.xti)
 
 The preview compares the two independently selected revisions and reports both file hashes and changed declarations, ST bodies or direct membership. Formatting-only XML changes can change a byte hash while preserving the extracted content. Later graph comparison matches by owning PLC, relative file and object locator and reports missing or unsupported evidence explicitly. Future change proposals would bind the expected snapshot, operation and exact before/after preview to an independent local confirmation before writing a new artifact.
 

@@ -138,8 +138,14 @@ def _declarations(xml: Element, suffix: str) -> Iterator[tuple[str, str, Status]
         for i, node in enumerate(xml.findall("Project/Plc/Project")):
             if target := node.get("PrjFilePath"):
                 yield f"Plc/Project[{i}]/@PrjFilePath", target, "captured"
-            elif target := node.get("File") or node.get("FileName"):
-                yield f"Plc/Project[{i}]", target, "unsupported_reference"
+            elif target := node.get("File"):
+                yield f"Plc/Project[{i}]/@File", target, "captured"
+            else:
+                yield f"Plc/Project[{i}]", node.get("FileName", ""), "unsupported_reference"
+        return
+    if suffix == ".xti":
+        for project in xml.findall("Project"):
+            yield "Project[0]/@PrjFilePath", project.attrib["PrjFilePath"], "captured"
         return
     if suffix != ".plcproj":
         return
@@ -233,24 +239,32 @@ class _Capture:
         suffix = path.suffix.lower()
         row = FileRow(path=key, role=suffix[1:], size=len(data), sha256=sha256(data).hexdigest())
         self.files[key] = (row, data, "captured")
-        if suffix not in FORMATS:
+        if suffix not in FORMATS and suffix != ".xti":
             # TcTTO and TcIO are evidence bytes. Object projection belongs to the reader layer.
             return "captured"
         try:
             xml = parse_xml(data)
-            projection = project_document(path, data, xml)
+            if suffix == ".xti":
+                nodes = xml.findall("Project")
+                if xml.tag != "TcSmItem" or len(nodes) != 1 or not nodes[0].get("PrjFilePath"):
+                    raise ValueError("invalid_project: unsupported split PLC descriptor")
+            elif entry:
+                self.entry = project_document(path, data, xml)
+            else:
+                project_document(path, data, xml)
         except ValueError as exc:
             if entry or not str(exc).startswith("invalid_project:"):
                 raise
             self.files[key] = (row, data, "invalid_project")
             return "invalid_project"
-        if entry:
-            self.entry = projection
         for locator, target, status in _declarations(xml, suffix):
             self.check_time()
             if len(self.references) >= MAX_REFERENCES or len(target) > 1024:
                 raise ValueError("limit_exceeded: reference budget exceeded")
-            allowed = {".plcproj"} if suffix == ".tsproj" else PLC_SOURCES
+            split = suffix == ".tsproj" and locator.endswith("/@File")
+            allowed = PLC_SOURCES
+            if suffix in {".tsproj", ".xti"}:
+                allowed = {".xti"} if split else {".plcproj"}
             declared = PureWindowsPath(target)
             resolved = None
             depth = len(path.parent.relative_to(self.root).parts)
@@ -265,7 +279,8 @@ class _Capture:
             elif status == "captured" and declared.suffix.lower() not in allowed:
                 status = "unsupported_reference"
             if status == "captured":
-                child, status = self.resolve(path.parent, target)
+                lookup = f"_Config/PLC/{target}" if split and len(declared.parts) == 1 else target
+                child, status = self.resolve(path.parent, lookup)
                 if child is not None:
                     resolved = child.relative_to(self.root).as_posix()
                     try:

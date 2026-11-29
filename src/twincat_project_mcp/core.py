@@ -50,6 +50,18 @@ class Snapshot(Record):
     members: tuple[str, ...]
 
 
+def object_sections(node: Element) -> tuple[Section, ...]:
+    """Extract the immediate declaration and Structured Text body of a PLC object."""
+    sections: list[Section] = []
+    declaration = node.find("Declaration")
+    if declaration is not None:
+        sections.append(Section(kind="declaration", text=declaration.text or ""))
+    body = node.find("Implementation/ST")
+    if body is not None:
+        sections.append(Section(kind="implementation", text=body.text or ""))
+    return tuple(sections)
+
+
 class Summary(Record):
     """Bounded inventory of the selected entry file."""
 
@@ -179,12 +191,7 @@ def project_document(path: Path, data: bytes, xml: Element) -> Snapshot:
             raise ValueError("invalid_project: expected one top-level PLC object")
         node = nodes[0]
         name = node.get("Name") or name
-        declaration = node.find("Declaration")
-        if declaration is not None:
-            sections.append(Section(kind="declaration", text=declaration.text or ""))
-        body = node.find("Implementation/ST")
-        if body is not None:
-            sections.append(Section(kind="implementation", text=body.text or ""))
+        sections.extend(object_sections(node))
     elif suffix == ".plcproj" and xml.tag in {"Project", MSBUILD + "Project"}:
         ns = MSBUILD if xml.tag.startswith(MSBUILD) else ""
         members = [
@@ -194,9 +201,9 @@ def project_document(path: Path, data: bytes, xml: Element) -> Snapshot:
         ]
     elif suffix == ".tsproj" and xml.tag == "TcSmProject":
         members = [
-            n.attrib["PrjFilePath"]
+            target
             for n in xml.findall("Project/Plc/Project")
-            if "PrjFilePath" in n.attrib
+            if (target := n.get("PrjFilePath") or n.get("File") or n.get("FileName"))
         ]
     else:
         raise ValueError("invalid_project: root does not match the selected format")
