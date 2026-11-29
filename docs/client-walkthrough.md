@@ -62,7 +62,7 @@ The Windows checks on 28 November 2026 used the installed Python 3.12 wheel, an 
 | Client | Complete example | Missing Packaging implementation |
 | --- | --- | --- |
 | Codex CLI 0.172.0 | Passed. Its MCP calls found and read Packaging declaration line 3 and implementation line 2. | Passed. It cited declaration line 3, identified the missing compile item and reported the assignment condition as unknown. |
-| Claude Code 2.1.195 | Pending. The CLI reported that sign-in was required before answering. | Pending. |
+| Claude Code 2.1.195 | Unverified. The earlier onboarding attempt stopped at sign-in. Release acceptance covers Codex. | Unverified. |
 
 ## Ask about CartonPLC source and live status
 
@@ -104,5 +104,17 @@ On 29 November 2026 UTC, the Windows checks used wheel `0.1.0a1` (SHA-256 `90964
 
 | Client | Source and observer configured | Source only |
 | --- | --- | --- |
-| Codex CLI 0.172.0 | **Failed.** Two fresh `codex exec` sessions answered without calling either MCP. Neither produced source citations or live samples. A separate Codex app-server discovery check listed all five source tools and six observer tools, including `watch_symbol`. The cause of the missing calls is unknown. | **Passed.** A fresh session called the source MCP, cited `GVL_HMI` declaration line 5 and `PublishStatus` implementation lines 13 and 17 with matching file and snapshot hashes, and reported current heartbeat movement and PackML state as unknown. |
-| Claude Code 2.1.195 | **Pending sign-in.** The Windows CLI reported that it was signed out. | **Pending sign-in.** |
+| Codex CLI 0.172.0 | **Passed.** A fresh `codex exec` session used the published question, read the source, inspected the symbol type and called `watch_symbol`. Its answer matched the file and snapshot hashes and all five UTC timestamps and heartbeat values in the observer result. | **Passed.** A separate fresh session received the same question with only the source MCP configured. It cited `GVL_HMI` declaration line 5 and `PublishStatus` implementation lines 13 and 17 with matching hashes, and reported current heartbeat movement and PackML state as unknown. |
+| Claude Code | Outside the Codex validation scope. | Outside the Codex validation scope. |
+
+The connected watch reported `ARRAY [0..105] OF DINT`, 424 bytes and signature 51003. Each poll returned good quality, fresh data and PackML state 6 (Execute). The heartbeat advanced by **408 over 4.078 seconds**.
+
+| Host time (UTC) | Heartbeat at `GVL_HMI.Status[9]` |
+| --- | ---: |
+| 06:45:29.471231 | 26,446,579 |
+| 06:45:30.487169 | 26,446,680 |
+| 06:45:31.506337 | 26,446,782 |
+| 06:45:32.523177 | 26,446,884 |
+| 06:45:33.549119 | 26,446,987 |
+
+Two earlier connected sessions answered without calling either MCP. During diagnosis, direct Codex app-server calls read the cited source sections and independently completed a five-sample watch. The CLI results above come from subsequent natural-language sessions. The connected session also looked up the PackML state label. The numeric code and heartbeat came from the observer.
