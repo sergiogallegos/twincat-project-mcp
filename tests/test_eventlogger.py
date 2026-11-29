@@ -16,6 +16,8 @@ from twincat_project_mcp.eventlogger import EventReport, EventRequest, EventRow,
 from twincat_project_mcp.observer import ObserverConfig, create_observer
 
 TARGET = Target(net_id="192.0.2.7.1.1", port=851)
+# These fixture launches include PowerShell cold start on shared CI runners.
+PWSH_FIXTURE_TIMEOUT_SECONDS = 60
 ROW = {
     "event_class": "10000000-0000-0000-0000-000000000000",
     "event_id": 123,
@@ -87,7 +89,7 @@ def test_native_alarm_transition_times(tmp_path: Path) -> None:
         cwd=tmp_path,
         capture_output=True,
         check=True,
-        timeout=15,
+        timeout=PWSH_FIXTURE_TIMEOUT_SECONDS,
     )
     pages = json.loads(result.stdout)
     historical, message = map(EventRow.model_validate, pages["history"]["rows"])
@@ -150,5 +152,5 @@ foreach ($states in @(@($false,$false), @($true,$false), @($true,$true))) {
     subprocess.run(
         [pwsh, "-NoProfile", "-NonInteractive", "-File", str(fixture), str(script)],
         check=True,
-        timeout=15,
+        timeout=PWSH_FIXTURE_TIMEOUT_SECONDS,
     )
