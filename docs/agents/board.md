@@ -2,7 +2,9 @@
 
 **Release outcome.** An engineer can inspect a saved TwinCAT project, then ask the connected Beckhoff CX what it is doing. The CartonPLC demonstration locates the heartbeat in the source, observes whether it advances and reads the reported PackML state. Offline inspection works independently. TC-001 through TC-017 cover the initial saved-project and ADS milestones. The later rows record extensions and qualifications, including the open EtherCAT and XAE trials. [1.0 scope and release status](../release-notes.md)
 
-**Current position.** Codex CLI 0.172.0 passed the connected and source-only CartonPLC checks. Its connected answer cited the saved publication and reported five fresh samples from the CX. With only the source server, it cited the same lines and reported current heartbeat movement and PackML state as unknown. Client acceptance for this release covers Codex. [Client results](../client-walkthrough.md#cartonplc-client-results) · [Physical watch evidence](../bench-verification.md#five-sample-watch-on-the-physical-cx)
+**1.0 qualification.** The release candidate passed the Windows and Linux wheel matrix and a fresh-install five-sample heartbeat check on the CX. [Release bench record](../bench-verification.md#10-release-candidate-heartbeat-check)
+
+Codex CLI 0.172.0 passed the connected and source-only CartonPLC checks. Its connected answer cited the saved publication and reported five fresh samples from the CX. With only the source server, it cited the same lines and reported current heartbeat movement and PackML state as unknown. Client acceptance for this release covers Codex. [Client results](../client-walkthrough.md#cartonplc-client-results) · [Physical watch evidence](../bench-verification.md#five-sample-watch-on-the-physical-cx)
 
 ### v0.1 · Inspect the saved project
 
@@ -59,7 +61,7 @@ The [peer feature inventory](../feature-inventory.md) identifies the upstream to
 
 ### Local CartonPLC acceptance
 
-The sibling checkout `demo-twincat` at `172b616` provides the initial engineering reference. Its `plc/CartonCell.tsproj` references `plc/CartonPLC/CartonPLC.plcproj`. Inside that PLC, `GVL_HMI.TcGVL` declares the status array and `FB_CartonCell.TcPOU` publishes its fields. The demo’s `docs/ads.md` defines the layout. Its `docs/commissioning.md` records a previous physical CX50x0 test on TwinCAT 3.1.4024.44. Verify the connected CX and installed application when TC-010 starts. The demo checkout remains an optional engineer-run fixture. Public CI uses synthetic inputs.
+The sibling checkout `demo-twincat` at `172b616` provides the initial engineering reference. Its `plc/CartonCell.tsproj` references `plc/CartonPLC/CartonPLC.plcproj`. Inside that PLC, `GVL_HMI.TcGVL` declares the status array and `FB_CartonCell.TcPOU` publishes its fields. The demo’s `docs/ads.md` defines the layout. Its `docs/commissioning.md` records a previous physical CX50x0 test on TwinCAT 3.1.4024.44. TC-010 verified the configured route, runtime port and status protocol on the connected CX. The demo checkout remains an optional engineer-run fixture. Public CI uses synthetic inputs.
 
 1. **Offline baseline.** Start at `plc/CartonCell.tsproj`. Locate `GVL_HMI.Status` and the assignments to `StatusBuffer`. Record the snapshot hash and section locations. An engineer should be able to reproduce this part with the CX disconnected.
 2. **Direct ADS baseline.** Use the target and port established in TC-010. Record device info/state first. When the demo symbol is available, inspect its metadata and read `GVL_HMI.Status` as one block. Check for `ARRAY[0..105] OF DINT`, 424 bytes and signature 51003 at word 0 before interpreting this revision’s fields. A size or signature mismatch produces a layout diagnostic. A matching layout identifies the protocol only.

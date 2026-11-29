@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "twincat-project-mcp"
-version = "1.0.0rc1"
+version = "1.0.0"
 description = "Inspect saved TwinCAT 3 projects and observe a configured Windows ADS target over MCP"
 keywords = ["beckhoff", "twincat", "plc", "mcp", "coding-agents"]
 readme = "README.md"

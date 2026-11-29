@@ -10,7 +10,7 @@ On Windows, run these commands in PowerShell.
 
 ```powershell
 uv venv .venv-example --python 3.12
-$wheel = (Get-Item twincat_project_mcp-1.0.0rc1-py3-none-any.whl).FullName
+$wheel = (Get-Item twincat_project_mcp-1.0.0-py3-none-any.whl).FullName
 uv pip install --python .venv-example/Scripts/python.exe $wheel
 $server = (Get-Item .venv-example/Scripts/twincat-project-mcp.exe).FullName
 & .venv-example/Scripts/twincat-project-mcp-doctor.exe
@@ -20,7 +20,7 @@ Use these commands on Linux.
 
 ```sh
 uv venv .venv-example --python 3.12
-uv pip install --python .venv-example/bin/python ./twincat_project_mcp-1.0.0rc1-py3-none-any.whl
+uv pip install --python .venv-example/bin/python ./twincat_project_mcp-1.0.0-py3-none-any.whl
 server="$(pwd)/.venv-example/bin/twincat-project-mcp"
 .venv-example/bin/twincat-project-mcp-doctor
 ```

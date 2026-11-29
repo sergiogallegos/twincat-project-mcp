@@ -25,7 +25,7 @@ The seven pinned inventories below predate this supplemental review. The Logix s
 | Can it commission a machine or engineer an HMI? | Peers cover output commissioning, motion, HMI/visualization authoring and publishing, Scope, licensing, library installation, project variants, C++/TcCOM and third-party fieldbus configuration. | Keep these engineering suites outside the current roadmap. Evaluate individual read-only questions when a reproducible fixture or bench exists. |
 | Can an agent use external documentation and IDE context? | TechIndustryX offers InfoSys page, code and symbol search. TcAgent includes a VS bridge, client integrations, project knowledge, skills, rules, formatter and advisor. Pneutronic supplies workflow prompts, resources and host approval UI. | Keep TC-005/017 client-neutral. Use the same source evidence in Codex and Claude. An external docs service can be configured independently. No external lookup is required to inspect a checkout. |
 
-The [task board](agents/board.md) defines dependencies and acceptance criteria. TC-024 and TC-025 are feasibility tasks. Their position after the first combined release preserves the current milestones.
+The task board records the outcome and limits of each trial, including the TC-024 permissive evaluation and TC-025 EventLogger qualification. The 1.0 release notes identify the capabilities covered by release acceptance. [Task board](agents/board.md) · [Release scope](release-notes.md)
 
 ## What was inspected
 

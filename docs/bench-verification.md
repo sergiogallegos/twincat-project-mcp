@@ -1,5 +1,21 @@
 # CartonPLC status and heartbeat verification
 
+## 1.0 release candidate heartbeat check
+
+On 29 November 2026 the Windows engineering PC installed the wheel downloaded from the GitHub prerelease in a fresh Python 3.12.10 environment. Its SHA-256 matched the tested CI artifact, `eda807aabb533e91fafe9d3d8bcd7e39a425a6cd18a8b9daf1ff4784775171ae`. The offline doctor reported package version `1.0.0rc1`, `ok: true` and `example_verified: true`. The observer used MCP 1.30.0 and pyads 3.6.0. [Published candidate](https://github.com/sergiogallegos/twincat-project-mcp/releases/tag/v1.0.0-rc.1)
+
+The source server inspected snapshot `b0996c9c9e36f7de6d636e141b0696bb64f3981be065bcff059af5ce32802895`. In `CartonPLC/GVL_HMI.TcGVL`, declaration line 5 defined the status array (SHA-256 `98f8b26a4b59ecf8ae5d9759dd054c33a2c7e2c2a72bf82d34781c93e898731d`). In `CartonPLC/FB_CartonCell.TcPOU`, `PublishStatus` implementation lines 13 and 17 advanced the heartbeat and published the buffer (SHA-256 `cf9894825017ee1d128a72fed34d149ab90f11fc740a037a8defb1e0c70b7257`).
+
+The separately launched observer watched the single allowlisted name `GVL_HMI.Status` on the designated CX. All five polls reported good quality, a fresh `ARRAY [0..105] OF DINT`, 424 bytes, signature 51003 and PackML state 6 (Execute). The deployed project revision remains unknown.
+
+| Host time (UTC) | Heartbeat |
+| --- | ---: |
+| 23:53:26.967281 | 32,614,766 |
+| 23:53:27.982705 | 32,614,868 |
+| 23:53:29.007075 | 32,614,970 |
+| 23:53:30.034291 | 32,615,073 |
+| 23:53:31.058741 | 32,615,175 |
+
 ## Event history and active alarms
 
 **TC-025 verified read-only access to the TwinCAT 3 EventLogger on the physical CX.** The Windows engineering PC used its existing ADS route and Beckhoff's EventLogger native interop client, file version `2.9.4.1`. The client connected to the CX's explicit AMS Net ID. EventLogger covers events reported to that system service. Attributing an event to CartonPLC logic requires separate evidence of its producer. [Beckhoff connection interface](https://infosys.beckhoff.com/content/1033/tc3_eventlogger/6230312587.html)
