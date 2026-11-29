@@ -1,6 +1,6 @@
 # twincat-project-mcp
 
-Inspect a saved Beckhoff TwinCAT 3 file from Codex, Claude Code or another MCP client that supports local stdio. Each inspection identifies the selected file by its SHA-256. The Python 3.12+ core runs without XAE, an ADS route or a PLC.
+Inspect a saved Beckhoff TwinCAT 3 project from Codex, Claude Code or another local stdio MCP client. Open a system or PLC project to see which files it includes, which references could be resolved and the SHA-256 of each file and of the project manifest. The Python 3.12+ reader runs without XAE, an ADS route or a PLC.
 
 ## First read
 
@@ -28,19 +28,28 @@ Configure your client's stdio launcher with the absolute path to `.venv/Scripts/
 
 This is the JSON form for clients using `mcpServers`. For Codex, register the same executable and arguments with `codex mcp add twincat-project -- <executable> --project <absolute-file>`. Ask “Where is `ready` declared and which line sets it?” when using the bundled example.
 
-## What the scaffold supports
+## Inspect a project
+
+Pass a saved system or PLC project to the same launcher. To verify a project before opening your MCP client, run the doctor against it.
+
+```sh
+uv run twincat-project-mcp-doctor --project /checkout/plc/Cell.tsproj
+```
+
+References resolve relative to the declaring file. By default, capture stays inside the entry file’s directory. If the project intentionally includes a sibling folder, pass `--root /checkout` to authorize the common parent. The doctor reports the entry hash, manifest hash, captured file count and unresolved reference count. In your client, ask “Which files contributed to this snapshot, and which references could you not resolve?”
 
 | Tool | Result |
 | --- | --- |
 | `get_capabilities` | Supported formats, scope and whether a comparison input was selected. |
-| `get_project` | Selected file identity, object kind, visible sections, direct reference count and first 100 references. |
+| `get_project` | Entry identity, object kind, visible sections and direct references. For project entries, includes the manifest hash and counts of captured files and unresolved references. |
+| `list_inventory` | For project entries, page through `files`, `references` or `diagnostics`. Each page identifies its manifest. |
 | `read_object` | A line window in the top-level declaration or ST implementation, with its file hash and any clipped line numbers. |
 | `search_project` | Case-insensitive literal matching in those sections, with one-based line numbers, excerpts and a truncation flag. |
 | `compare_projects` | Enabled by `--compare-project <second-file>`. Returns both file hashes and the fields that changed in the supported projection. |
 
-For `.TcPOU`, `.TcGVL` and `.TcDUT`, select the actual object file to read its text. For `.tsproj` and `.plcproj`, the scaffold inventories direct PLC project and compile references, respectively. These references are saved declarations. Conditional items are unevaluated. Search and comparison cover the selected files only. Nested POU members, graphical bodies, split XTI references and a recursive project-wide manifest are on the [task board](docs/agents/board.md).
+From a `.tsproj`, capture follows explicit PLC project paths. From each `.plcproj`, it follows literal, unconditional compile items for `.TcPOU`, `.TcGVL`, `.TcDUT`, `.TcTTO` and `.TcIO`. The last two contribute raw bytes. Missing members, unhandled imports and conditional compile items appear in diagnostics. The manifest covers these reference forms. System I/O configuration and split XTI branches need additional reader support. For line search or a comparison preview, select the individual source files. Cross-file lookup and comparison are on the [task board](docs/agents/board.md).
 
-The reader accepts local regular files up to 2 MiB, rejects DTDs and links, and performs no project builds, source writes or network lookups. Requested source excerpts are visible to the MCP client you choose.
+Capture accepts local regular files up to 2 MiB each, 32 MiB and 2,048 files in total. It rejects DTDs and links, and compares two captures before serving a session. Restart the server after a save to inspect the new revision. Requested source excerpts are visible to the MCP client you choose.
 
 ## Optional physical CX check
 

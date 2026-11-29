@@ -1,17 +1,17 @@
 """Bounded offline inspection of one launch-selected TwinCAT XML file."""
 
-import os
 import re
-import stat
 from hashlib import sha256
 from io import BytesIO
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 from typing import Literal
 from xml.etree.ElementTree import Element, ParseError
 
 from defusedxml import ElementTree as SafeXML
 from defusedxml.common import DefusedXmlException
 from pydantic import BaseModel, ConfigDict, Field
+
+from twincat_project_mcp.local_files import read_local
 
 MAX_BYTES = 2 * 1024 * 1024
 FORMATS = (".tsproj", ".plcproj", ".tcpou", ".tcgvl", ".tcdut")
@@ -30,6 +30,7 @@ class Source(Record):
     file: str
     sha256: str
     size: int
+    snapshot_sha256: str | None = None
 
 
 class Section(Record):
@@ -59,6 +60,8 @@ class Summary(Record):
     sections: tuple[str, ...]
     direct_members: tuple[str, ...]
     member_count: int
+    captured_file_count: int | None = None
+    unresolved_reference_count: int | None = None
 
 
 class SearchInput(Record):
@@ -114,7 +117,8 @@ class Comparison(Record):
     changed_fields: tuple[str, ...]
 
 
-def _parse(data: bytes) -> Element:
+def parse_xml(data: bytes) -> Element:
+    """Parse bounded TwinCAT XML with DTDs, entities and external resources disabled."""
     depth = count = 0
     root: Element | None = None
     try:
@@ -137,10 +141,6 @@ def _parse(data: bytes) -> Element:
     return root
 
 
-def _version(s: os.stat_result) -> tuple[int, int, int, int]:
-    return s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns
-
-
 def capture(path: Path) -> Snapshot:
     """Capture an explicitly selected local source file without following project references.
 
@@ -156,30 +156,17 @@ def capture(path: Path) -> Snapshot:
     suffix = path.suffix.lower()
     if suffix not in FORMATS:
         raise ValueError("unsupported_format: select a TwinCAT source file")
-    win = PureWindowsPath(path)
-    if (
-        win.drive.startswith("\\\\")
-        or (win.drive and not win.root)
-        or any(":" in part for part in win.parts if part != win.anchor)
-    ):
-        raise ValueError("invalid_path: select a local file")
     try:
-        if any(p.is_symlink() or p.is_junction() for p in (path, *path.absolute().parents)):
-            raise ValueError("invalid_path: links are unsupported")
-        initial = path.stat()
-        if not stat.S_ISREG(initial.st_mode) or initial.st_size > MAX_BYTES:
-            raise ValueError("limit_exceeded: select a regular file up to 2 MiB")
-        with path.open("rb") as stream:
-            data = stream.read(MAX_BYTES + 1)
-            captured = os.fstat(stream.fileno())
-        if not (_version(initial) == _version(captured) == _version(path.stat())):
-            raise ValueError("source_changed: retry after the save finishes")
-        if len(data) != initial.st_size:
-            raise ValueError("source_changed: size changed during capture")
+        data = read_local(path, MAX_BYTES)
     except OSError as exc:
         raise ValueError("project_unavailable: check the selected file and permissions") from exc
 
-    xml = _parse(data)
+    return project_document(path, data, parse_xml(data))
+
+
+def project_document(path: Path, data: bytes, xml: Element) -> Snapshot:
+    """Project a verified XML document into the entry-file inspection model."""
+    suffix = path.suffix.lower()
     objects = {".tcpou": "POU", ".tcgvl": "GVL", ".tcdut": "DUT"}
     sections: list[Section] = []
     members: list[str] = []

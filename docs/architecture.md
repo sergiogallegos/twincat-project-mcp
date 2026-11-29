@@ -12,7 +12,7 @@ For example, an engineer reviewing Beckhoff’s ADS sample should be able to sta
 
 ## First implementation phase
 
-The first deliverable is a vertical slice of offline inspection. Select one saved file at process launch and optionally a second for comparison. Capture immutable bytes with an explicit size limit. Validate the root and format, extract direct project members or top-level PLC object sections, and serve a bounded inventory, literal line search and a read-only comparison preview. Project and PLC manifest references are data in the scaffold. Recursive capture, stable cross-file IDs and full section paging follow in the same offline phase. Discovery must report actual coverage so an agent understands an empty search.
+The server accepts one saved entry at launch and optionally a second for comparison. For system and PLC projects, it captures a bounded graph of explicit PLC source references. Agents can page through file hashes, reference declarations and unresolved edges. Literal line search, object reads and comparison previews currently operate on the selected entries. The next reader milestone adds ownership and source locations for cross-file lookup.
 
 The preview compares the two independently selected revisions and reports both file hashes and changed declarations, ST bodies or direct membership. Formatting-only XML changes can change a byte hash while preserving the extracted content. Later graph comparison matches by owning PLC, relative file and object locator and reports missing or unsupported evidence explicitly. Future change proposals would bind the expected snapshot, operation and exact before/after preview to an independent local confirmation before writing a new artifact.
 
@@ -78,7 +78,7 @@ flowchart LR
     Doctor[Doctor CLI] -->|launch and probe| Server
 ```
 
-**Launch and capture.** Accept `--project` and an optional engineer-selected `--root` for repositories with shared sibling folders. The default root is the selected file’s parent. Capture on the first project request. Publish a snapshot to the session only after verification finishes. Concurrent first requests share one capture. Cancellation releases open handles and discards incomplete work. Capability discovery and doctor setup checks remain available if capture fails.
+**Launch and capture.** Accept `--project` and an optional engineer-selected `--root` for repositories with shared sibling folders. The default root is the selected file’s parent. Capture and verify each project before starting the stdio session. A fatal entry error exits the launcher with a diagnostic on stderr. A missing member appears as a diagnostic in the resulting manifest. All clients of the session see the same captured bytes.
 
 **Readers.** The resolver follows a small allowlist of documented or fixture-backed reference forms. It reads literal project paths relative to their declaring file, handles Windows separators on both platforms and preserves original spelling for display. Support known XML namespaces and specific element contexts. For a PLC compile item, its physical include path and its logical folder or link name have distinct fields. Conditional includes, wildcards, property expressions, imports and unknown schemas produce coverage diagnostics. Never evaluate a project as MSBuild input.
 
@@ -104,6 +104,8 @@ Use **Python** for the source server and the first ADS observer. The initial wor
 4. Bind each source result to the manifest digest, reader version and coverage. Give each excerpt a relative file path, file hash, object locator, section and one-based inclusive section line range. Number decoded ST lines independently within declaration and body. Keep TwinCAT `LineIds` and physical XML line numbers distinct from section coordinates. An engineer can compare the file hash with `Get-FileHash` or `sha256sum`.
 
 Changing a referenced POU, renaming a member file, or making a previously missing reference available changes the next snapshot. Copying the same subtree to another machine under the same relative layout preserves the digest. Unreferenced files and out-of-scope generated file **contents** do not contribute. Coverage and the included file list define exactly what a hash comparison establishes.
+
+Manifest v1 uses zero-based structural locators. Both separators are accepted in declarations. The original declaration spelling is part of each reference row, and the resolved path uses the spelling on disk. The synthetic three-file acceptance fixture hashes to `bde9320f4130bc2e8d686a66375d9c35cf94b90d5c703e3a853a411d28588da4`. The checked-in JSON displays the canonical payload followed by a newline. Only the payload enters the digest. [Manifest fixture](../tests/fixtures/cell-manifest-v1.json)
 
 ## Data and MCP contract
 

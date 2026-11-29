@@ -2,14 +2,14 @@
 
 **Release outcome.** An engineer using Codex, Claude Code or another stdio MCP client can inspect a saved TwinCAT project, then ask the connected Beckhoff CX what it is doing. A useful first demonstration is “Where does CartonPLC publish its heartbeat, is it advancing now, and what PackML state is it reporting?” The answer cites the saved source and timestamps the live observations. Direct ADS monitoring and runtime diagnostics are planned deliverables. Offline inspection works independently. [Architecture](../architecture.md)
 
-**Current position.** The installed scaffold inspects and compares individual saved files. TC-001 and the narrow TC-009 CX probe are complete. TC-002 is next for recursive, root-confined capture. Keep source hashes, scope and acceptance evidence with each completed task. [Implemented contract](../../README.md) · [Physical bench result](../bench-verification.md)
+**Current position.** The server captures the saved PLC source graph and exposes a paged manifest. The local CartonPLC demo yielded 16 files, zero unresolved references and manifest `479567e21d0fc63909c6e186299f4a0b5f7e240801fbc48831f5c32c8890a386`. TC-003 is next for PLC ownership, object locations and split project references. [Implemented contract](../../README.md) · [Physical bench result](../bench-verification.md)
 
 ### v0.1 · Inspect the saved project
 
 | ID | Status | Depends on | Deliverable and acceptance |
 | --- | --- | --- | --- |
 | TC-001 | Done | — | Package the Python stdio server and doctor. Install the wheel in a clean environment and complete a real MCP handshake with no TwinCAT installation. |
-| TC-002 | Active (single file complete) | TC-001 | Capture a root-confined snapshot from a selected project. Check a known manifest hash on Windows and Linux. A one-byte change to a referenced POU changes the digest on the next capture. A save during capture is detected. |
+| TC-002 | Done | TC-001 | Capture a root-confined snapshot from a selected project. The wheel suite checks a fixed digest, relocation, one-byte edits, concurrent saves and missing members. [Acceptance tests](../../tests/test_snapshot.py) · [Manifest fixture](../../tests/fixtures/cell-manifest-v1.json) |
 | TC-003 | Partial (direct members and top-level objects) | TC-002 | Read system and PLC membership, including supported split XTI references, tasks, libraries and PLC objects. Inspect the local demo from both project entry points. Show the source location of its status publication and explain incomplete coverage for an unsupported or missing member. |
 | TC-004 | Partial (entry-file tools) | TC-003 | Deliver the offline inspection tools with bounded results, typed errors and source locations. A two-PLC fixture resolves identically named objects to the correct owner. A caller can verify a returned excerpt in the cited file. |
 | TC-005 | Partial (wheel and CI configuration) | TC-004 | Ship the synthetic example, doctor read probe, client setup guides, safety notes, agent guide and wheel CI. Demonstrate the same source question in Codex and Claude Code. Verify a read from the installed wheel on Windows and Linux with network access disabled during the probe. |

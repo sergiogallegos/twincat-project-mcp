@@ -23,19 +23,29 @@ from twincat_project_mcp.core import (
     search,
     summarize,
 )
+from twincat_project_mcp.local_files import local_path
+from twincat_project_mcp.snapshot import (
+    CapturedProject,
+    InventoryPage,
+    InventoryRequest,
+    capture_project,
+    inventory,
+)
 
 
 class Capabilities(Record):
     """Implemented contract and selection scope."""
 
     contract_version: Literal["0.1-alpha"] = "0.1-alpha"
-    scope: Literal["entry_file"] = "entry_file"
+    scope: Literal["entry_file", "project_manifest"] = "entry_file"
     formats: tuple[str, ...] = FORMATS
     compare_enabled: bool
-    follows_references: Literal[False] = False
+    follows_references: bool = False
 
 
-def create_server(project: Snapshot, candidate: Snapshot | None = None) -> FastMCP:
+def create_server(
+    project: Snapshot | CapturedProject, candidate: Snapshot | CapturedProject | None = None
+) -> FastMCP:
     """Bind supported tools to verified immutable inputs.
 
     Args:
@@ -47,34 +57,56 @@ def create_server(project: Snapshot, candidate: Snapshot | None = None) -> FastM
     """
     app = FastMCP("twincat-project-mcp")
     hints = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
+    graph = project if isinstance(project, CapturedProject) else None
+    entry = project.entry if isinstance(project, CapturedProject) else project
 
     @app.tool(annotations=hints)
     def get_capabilities() -> Capabilities:
         """Describe supported formats, entry-file scope and comparison availability."""
-        return Capabilities(compare_enabled=candidate is not None)
+        return Capabilities(
+            scope="project_manifest" if graph is not None else "entry_file",
+            compare_enabled=candidate is not None,
+            follows_references=graph is not None,
+        )
 
     @app.tool(annotations=hints)
     def get_project() -> Summary:
         """List the selected file's name, hash, top-level sections and direct references."""
-        return summarize(project)
+        result = summarize(entry)
+        if graph is not None:
+            return result.model_copy(
+                update={
+                    "captured_file_count": len(graph.manifest.files),
+                    "unresolved_reference_count": graph.diagnostic_count,
+                }
+            )
+        return result
+
+    if graph is not None:
+        selected = graph
+
+        @app.tool(annotations=hints)
+        def list_inventory(request: InventoryRequest) -> InventoryPage:
+            """Page the captured PLC source manifest, declared references or diagnostics."""
+            return inventory(selected, request)
 
     @app.tool(name="read_object", annotations=hints)
     def read_section(request: ReadInput) -> SourceWindow:
         """Read a one-based line window of the selected object's declaration or ST body."""
-        return read_object(project, request)
+        return read_object(entry, request)
 
     @app.tool(annotations=hints)
     def search_project(request: SearchInput) -> Matches:
         """Search the selected object's top-level declaration and ST body for a literal."""
-        return search(project, request)
+        return search(entry, request)
 
     if candidate is not None:
-        right = candidate
+        right = candidate.entry if isinstance(candidate, CapturedProject) else candidate
 
         @app.tool(annotations=hints)
         def compare_projects() -> Comparison:
             """Preview byte and projected field differences between the launch-selected files."""
-            return compare(project, right)
+            return compare(entry, right)
 
     return app
 
@@ -84,10 +116,19 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", required=True, type=Path)
     parser.add_argument("--compare-project", type=Path)
+    parser.add_argument("--root", type=Path, help="Local root shared by the selected inputs")
     args = parser.parse_args()
     try:
-        project = capture(args.project)
-        candidate = capture(args.compare_project) if args.compare_project else None
+
+        def load(path: Path) -> Snapshot | CapturedProject:
+            if path.suffix.lower() in {".tsproj", ".plcproj"}:
+                return capture_project(path, args.root)
+            if args.root and not local_path(path).is_relative_to(local_path(args.root)):
+                raise ValueError("invalid_path: the entry must be inside the selected root")
+            return capture(path)
+
+        project = load(args.project)
+        candidate = load(args.compare_project) if args.compare_project else None
     except ValueError as exc:
         parser.exit(1, f"{exc}\n")
     create_server(project, candidate).run(transport="stdio")
