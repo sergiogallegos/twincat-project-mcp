@@ -28,6 +28,7 @@ from twincat_project_mcp.local_files import (
     checked_stat,
     local_path,
     read_local,
+    reserved_component,
 )
 
 MAX_FILES = 2048
@@ -182,13 +183,10 @@ class _Capture:
         win = PureWindowsPath(target)
         if win.anchor or any(":" in part for part in win.parts):
             return None, "outside_root"
-        if not win.parts or any(
-            part != ".." and (PureWindowsPath(part).is_reserved() or part.endswith((" ", ".")))
-            for part in win.parts
-        ):
-            return None, "unsafe_path"
         if re.search(r'[*?<>|";]|[$@%]\(|%[0-9a-fA-F]{2}', target) or len(win.parts) > 64:
             return None, "unsupported_reference"
+        if not win.parts or any(reserved_component(part) for part in win.parts if part != ".."):
+            return None, "unsafe_path"
         current = base
         try:
             for part in win.parts:

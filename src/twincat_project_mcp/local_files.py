@@ -14,6 +14,16 @@ class SourceChanged(ValueError):
     """A file or its identity changed during capture."""
 
 
+def reserved_component(part: str) -> bool:
+    """Apply the same Windows filename restrictions on every supported host."""
+    stem = part.partition(".")[0].rstrip(" ").upper()
+    if stem in {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}:
+        return True
+    if len(stem) == 4 and stem[:3] in {"COM", "LPT"} and stem[3] in "0123456789¹²³":
+        return True
+    return part.endswith((" ", ".")) or any(ord(c) < 32 or c in ':*?"<>|' for c in part)
+
+
 def local_path(path: Path) -> Path:
     """Validate a launch path before performing filesystem I/O.
 
@@ -30,11 +40,7 @@ def local_path(path: Path) -> Path:
     if (
         win.drive.startswith("\\\\")
         or (win.drive and not win.root)
-        or any(
-            ":" in part or PureWindowsPath(part).is_reserved()
-            for part in win.parts
-            if part not in {win.anchor, ".."}
-        )
+        or any(reserved_component(part) for part in win.parts if part not in {win.anchor, ".."})
         or (os.name == "nt" and win.root and not win.drive)
     ):
         raise UnsafePath("invalid_path: select a local filesystem path")
