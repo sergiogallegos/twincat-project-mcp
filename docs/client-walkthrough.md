@@ -118,3 +118,19 @@ The connected watch reported `ARRAY [0..105] OF DINT`, 424 bytes and signature 5
 | 06:45:33.549119 | 26,446,987 |
 
 Two earlier connected sessions answered without calling either MCP. During diagnosis, direct Codex app-server calls read the cited source sections and independently completed a five-sample watch. The CLI results above come from subsequent natural-language sessions. The connected session also looked up the PackML state label. The numeric code and heartbeat came from the observer.
+
+### CartonPLC state and active alarms in one session
+
+To answer “What state is CartonPLC reporting while alarms are active?”, launch the installed observer with both `--allow-symbol GVL_HMI.Status` and `--event-logger` on the designated CX system Net ID and port 851. The status read requires the ADS extra and the Windows TwinCAT router. The alarm read uses the installed EventLogger client. [Observer setup](../README.md#optional-ads-observer) · [EventLogger prerequisites](../README.md#event-history-and-active-alarms)
+
+In one stdio session, check the target and enabled tools with `get_observer_config` and tool discovery. Call `read_symbols` with `{"symbols":["GVL_HMI.Status"]}`, then `get_active_alarms` with `{"limit":5}`, then repeat the status read. Allow at least one second between requests. For each status sample, verify good quality, the 424-byte `ARRAY[0..105] OF DINT` layout and signature 51003 at word 0 before interpreting the state at word 1 and heartbeat at word 9. Use the active collection count and check `more_available` before summarizing the alarms. If a read fails, identify the missing observation.
+
+On 29 November 2026, one MCP SDK 1.30.0 session used the installed TC-026 wheel (SHA-256 `6257230d6e20a3d6f0560c6823354e2073b6910574c75d46df56358ffedc616f`) with pyads 3.6.0 on the engineering PC. Both status reads passed the layout and signature checks.
+
+| Host observation time (UTC) | Read | Result |
+| --- | --- | --- |
+| 21:34:18.198821 | PLC status | PackML 6 (Execute), heartbeat 31,779,864 |
+| 21:34:19.641429 | CX active alarms | One Info alarm, all active rows returned |
+| 21:34:20.730895 | PLC status | PackML 6 (Execute), heartbeat 31,780,117 |
+
+The heartbeat advanced by 253 over 2.532 seconds. Execute was observed on either side of the alarm query. Transient state changes between samples and the alarm's relationship to CartonPLC logic remain unknown. [Status publication and word layout](bench-verification.md#saved-source-used-to-interpret-the-status)

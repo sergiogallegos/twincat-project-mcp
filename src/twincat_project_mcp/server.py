@@ -43,6 +43,11 @@ from twincat_project_mcp.snapshot import (
     CapturedProject,
     capture_project,
 )
+from twincat_project_mcp.symbol_comparison import (
+    SymbolComparison,
+    SymbolComparisonRequest,
+    compare_symbol_layout,
+)
 
 DEFAULT_COMPARISON_PAGE = ComparisonRequest()
 
@@ -109,7 +114,7 @@ class InspectionServer(FastMCP):
                 return self._failure(
                     "invalid_request", "Omit arguments or pass one request object."
                 )
-        elif name in {"list_inventory", "read_object", "search_project"}:
+        elif name in {"list_inventory", "read_object", "search_project", "compare_symbol_layout"}:
             if set(arguments) != {"request"} or not isinstance(arguments.get("request"), dict):
                 return self._failure("invalid_request", "Pass one object under the request key.")
         elif name in {"get_project", "get_capabilities", "compare_projects"} and arguments:
@@ -179,8 +184,13 @@ def create_server(
 
         @app.tool(annotations=hints)
         def list_inventory(request: CatalogRequest) -> CatalogPage:
-            """Page the manifest, PLC members, tasks, library declarations or coverage notes."""
+            """Page the manifest or catalog. For tmc_metadata, filter by exact plc and symbol."""
             return catalog.page(request)
+
+        @app.tool(name="compare_symbol_layout", annotations=hints)
+        def compare_layout(request: SymbolComparisonRequest) -> SymbolComparison:
+            """Compare saved TMC evidence with caller-supplied inspect_symbol_type metadata."""
+            return compare_symbol_layout(catalog, request)
 
         @app.tool(name="read_object", annotations=hints)
         def read_member(request: ObjectRead) -> ObjectWindow:
@@ -210,7 +220,7 @@ def create_server(
         def compare_graphs(
             request: ComparisonRequest = DEFAULT_COMPARISON_PAGE,
         ) -> ProjectComparison:
-            """Compare the captured graphs, PLC declarations and source. Page with next_offset."""
+            """Compare saved source, I/O links and generated TMC metadata. Page with next_offset."""
             return compare_catalogs(catalog, candidate_catalog, request)
     elif candidate is not None:
         right = candidate.entry if isinstance(candidate, CapturedProject) else candidate

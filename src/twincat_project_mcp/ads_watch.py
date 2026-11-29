@@ -13,7 +13,7 @@ from pydantic import Field, model_validator
 
 from twincat_project_mcp.ads import Target
 from twincat_project_mcp.ads_diagnostics import DiagnosticError
-from twincat_project_mcp.ads_symbols import SymbolName, SymbolSample
+from twincat_project_mcp.ads_symbols import StringEncoding, SymbolName, SymbolSample
 from twincat_project_mcp.core import Record
 
 MAX_WATCH_POLLS = 10
@@ -27,6 +27,7 @@ class WatchRequest(Record):
     """Limits for polling one exact, allowed symbol."""
 
     symbol: SymbolName
+    string_encoding: StringEncoding = "ascii"
     sample_count: int = Field(default=5, ge=1, le=MAX_WATCH_POLLS)
     interval_ms: int = Field(default=1000, ge=1000, le=MAX_WATCH_MS)
     duration_ms: int = Field(default=MAX_WATCH_MS, ge=1, le=MAX_WATCH_MS)
@@ -88,19 +89,21 @@ def _classify(
         last_good = None
     else:
         # Invalidated names/handles and incompatible layouts end the previous baseline.
-        code = sample.error.native_code if sample.error else None
         if (
-            (code is not None and code & 0xFFFF in {0x710, 0x711})
-            or (
-                sample.error
-                and sample.error.kind in {"unsupported_type", "size_limit", "size_mismatch"}
-            )
-            or (
-                baseline
-                and sample.declared_type is not None
-                and (sample.declared_type, sample.size_bytes)
-                != (baseline.declared_type, baseline.size_bytes)
-            )
+            sample.error
+            and sample.error.kind
+            in {
+                "symbol_not_found",
+                "symbol_version_invalid",
+                "unsupported_type",
+                "size_limit",
+                "size_mismatch",
+            }
+        ) or (
+            baseline
+            and sample.declared_type is not None
+            and (sample.declared_type, sample.size_bytes)
+            != (baseline.declared_type, baseline.size_bytes)
         ):
             last_good = None
         freshness = "stale" if last_good is not None else "missing"

@@ -1,0 +1,8 @@
+<TcModuleClass GeneratedBy="Fixture generator" Hash="fixture-format-id">
+  <Modules><Module><Name>Cell</Name>
+    <DataAreas><DataArea><Name>Inputs</Name>
+      <Symbol><Name>Signals.Ready</Name><BitSize>8</BitSize><BaseType>BOOL</BaseType><BitOffs>0</BitOffs></Symbol>
+      <Symbol><Name>Signals.Clear</Name><BitSize>8</BitSize><BaseType>BOOL</BaseType><BitOffs>8</BitOffs></Symbol>
+    </DataArea></DataAreas>
+  </Module></Modules>
+</TcModuleClass>

@@ -12,7 +12,18 @@ from twincat_project_mcp.core import Record
 
 Byte = Annotated[int, Field(strict=True, ge=0, le=255)]
 Word = Annotated[int, Field(strict=True, ge=0, le=65535)]
-Operation = Literal["read_device_info", "read_state", "read_symbol"]
+Operation = Literal[
+    "read_device_info",
+    "read_state",
+    "read_symbol",
+    "inspect_symbol_type",
+    "ethercat_master_state",
+    "ethercat_projected_count",
+    "ethercat_frame_counters",
+    "ethercat_slave_state",
+    "ethercat_slave_identity",
+    "ethercat_crc_counters",
+]
 Stage = Literal[
     "load_library",
     "open_connection",
@@ -25,6 +36,8 @@ Failure = Literal[
     "local_setup",
     "timeout",
     "ads_error",
+    "symbol_not_found",
+    "symbol_version_invalid",
     "no_reply",
     "invalid_reply",
     "io_error",
@@ -32,6 +45,13 @@ Failure = Literal[
     "size_limit",
     "size_mismatch",
 ]
+_ADS_FAILURES: dict[int, Failure] = {
+    0x15: "timeout",
+    0x719: "timeout",
+    0x745: "timeout",
+    0x710: "symbol_not_found",
+    0x711: "symbol_version_invalid",
+}
 ADS_STATES = (
     "INVALID",
     "IDLE",
@@ -109,7 +129,16 @@ class LiveDoctorReport(Record):
     state: Diagnostic[DeviceState]
 
 
-def _error(exc: Exception, stage: Stage) -> DiagnosticError:
+def diagnostic_error(exc: Exception, stage: Stage) -> DiagnosticError:
+    """Classify a failure and retain its native code and host observation time.
+
+    Args:
+        exc: Exception raised by the adapter.
+        stage: Operation stage in which it was raised.
+
+    Returns:
+        Structured diagnostic for the failed stage.
+    """
     native = getattr(exc, "err_code", None)
     code = native if isinstance(native, int) else None
     # Beckhoff publishes short return codes and their 0x9811xxxx HRESULT equivalents.
@@ -118,10 +147,10 @@ def _error(exc: Exception, stage: Stage) -> DiagnosticError:
         normalized = code & 0xFFFF
     if isinstance(exc, ReadFailure):
         kind: Failure = exc.kind
-    elif isinstance(exc, TimeoutError) or normalized in {0x15, 0x719, 0x745}:
+    elif isinstance(exc, TimeoutError):
         kind = "timeout"
-    elif code is not None:
-        kind = "ads_error"
+    elif normalized is not None:
+        kind = _ADS_FAILURES.get(normalized, "ads_error")
     elif stage in {"load_library", "open_connection", "set_timeout"}:
         kind = "local_setup"
     elif isinstance(exc, (ValueError, AttributeError, TypeError)) and stage == "read_reply":
@@ -178,7 +207,7 @@ def run_diagnostic[T](
                         host_observed_at=observed,
                     )
             except Exception as exc:
-                error = _error(exc, stage)
+                error = diagnostic_error(exc, stage)
                 observed = error.host_observed_at
             finally:
                 if release_handle is not None:
@@ -186,12 +215,12 @@ def run_diagnostic[T](
                         release_handle(plc)
                     except Exception as exc:
                         if error is None:
-                            error = _error(exc, "release_handle")
+                            error = diagnostic_error(exc, "release_handle")
             stage = "close_connection"
     except Exception as exc:
         # A close failure must preserve the first failure or an already observed reply.
         if error is None:
-            error = _error(exc, stage)
+            error = diagnostic_error(exc, stage)
         if observed is None:
             observed = error.host_observed_at
     assert observed is not None  # The read or its first failure supplied the timestamp.

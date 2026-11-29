@@ -7,26 +7,29 @@ from datetime import UTC, datetime
 from functools import partial
 from threading import Lock
 from time import monotonic
-from typing import Any
+from typing import Any, Self
 
 import anyio
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp.shared.message import SessionMessage
 from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
-from pydantic import Field, ValidationError, field_validator
+from pydantic import Field, ValidationError, field_validator, model_validator
 
-from twincat_project_mcp.ads import ADS_TIMEOUT_MS, Target, load_pyads
+from twincat_project_mcp.ads import Target
 from twincat_project_mcp.ads_diagnostics import (
     DeviceInfo,
     DeviceState,
     Diagnostic,
+    diagnostic_error,
     live_doctor,
     read_device_info,
     read_device_state,
+    run_diagnostic,
 )
 from twincat_project_mcp.ads_symbols import (
     SymbolLayout,
+    SymbolMetadata,
     SymbolName,
     SymbolReadRequest,
     SymbolReads,
@@ -36,13 +39,41 @@ from twincat_project_mcp.ads_symbols import (
 )
 from twincat_project_mcp.ads_watch import WatchReport, WatchRequest, watch_symbol
 from twincat_project_mcp.core import Record
+from twincat_project_mcp.ethercat import (
+    MASTER_PORT,
+    MasterDiagnostics,
+    SlaveAddress,
+    SlaveDiagnostics,
+    SlaveRequest,
+    read_master,
+    read_slave,
+)
+from twincat_project_mcp.eventlogger import EventReport, EventRequest, read_events
 
 
 class ObserverConfig(Record):
     """Immutable launch configuration for the observer process."""
 
     target: Target
+    event_logger: bool = False
     symbols: tuple[SymbolName, ...] = Field(default=(), max_length=64)
+    ethercat_slaves: tuple[SlaveAddress, ...] | None = Field(
+        default=None,
+        max_length=64,
+        description="Configured fixed station addresses. Null means EtherCAT tools are disabled.",
+    )
+
+    @model_validator(mode="after")
+    def validate_ethercat(self) -> Self:
+        """Bind configured fieldbus queries to the master service."""
+        if self.ethercat_slaves is not None:
+            if self.event_logger:
+                raise ValueError("EventLogger requires the CX system Net ID.")
+            if self.target.port != MASTER_PORT:
+                raise ValueError("EtherCAT diagnostics require master port 65535.")
+            if len(set(self.ethercat_slaves)) != len(self.ethercat_slaves):
+                raise ValueError("Each EtherCAT station address must appear only once.")
+        return self
 
     @field_validator("symbols")
     @classmethod
@@ -65,25 +96,8 @@ class SymbolRequest(Record):
     symbol: SymbolName
 
 
-class SymbolMetadata(Record):
-    """PLC-reported type and host observation time for one named lookup."""
-
-    target: Target
-    symbol: SymbolName
-    declared_type: str = Field(min_length=1, max_length=512)
-    size_bytes: int | None = None
-    host_observed_at: datetime
-
-
-def _lookup_type(target: Target, symbol: str) -> SymbolLayout:
-    pyads = load_pyads()
-    with pyads.Connection(target.net_id, target.port) as plc:
-        plc.set_timeout(ADS_TIMEOUT_MS)
-        return inspect_layout(plc, pyads, symbol)
-
-
 def create_observer(
-    config: ObserverConfig, lookup: Callable[[Target, str], str | SymbolLayout] = _lookup_type
+    config: ObserverConfig, lookup: Callable[[Target, str], str | SymbolLayout] | None = None
 ) -> Server:
     """Create a stdio observer bound to one immutable policy.
 
@@ -113,21 +127,41 @@ def create_observer(
             guard.release()
 
     def symbol_metadata(symbol: str) -> SymbolMetadata:
-        declared = lookup(config.target, symbol)
+        error = None
+        if lookup is None:
+            report = run_diagnostic(
+                config.target, "inspect_symbol_type", partial(inspect_layout, symbol=symbol)
+            )
+            declared, observed, error = report.value, report.host_observed_at, report.error
+        else:
+            try:
+                declared = lookup(config.target, symbol)
+                observed = datetime.now(UTC)
+            except Exception as exc:
+                error = diagnostic_error(exc, "read_reply")
+                declared, observed = None, error.host_observed_at
         return SymbolMetadata(
             target=config.target,
             symbol=symbol,
-            declared_type=declared if isinstance(declared, str) else declared.declared_type,
-            size_bytes=None if isinstance(declared, str) else declared.size_bytes,
-            host_observed_at=datetime.now(UTC),
+            declared_type=declared.declared_type
+            if isinstance(declared, SymbolLayout)
+            else declared,
+            size_bytes=declared.size_bytes if isinstance(declared, SymbolLayout) else None,
+            host_observed_at=observed,
+            error=error,
         )
 
-    def read_values(names: tuple[str, ...]) -> SymbolReads:
-        return SymbolReads(samples=tuple(read_symbol(config.target, name) for name in names))
+    def read_values(request: SymbolReadRequest) -> SymbolReads:
+        return SymbolReads(
+            samples=tuple(
+                read_symbol(config.target, name, string_encoding=request.string_encoding)
+                for name in request.symbols
+            )
+        )
 
     @server.list_tools()
     async def list_tools() -> list[Tool]:
-        return [
+        tools = [
             Tool(
                 name="get_observer_config",
                 description="Show the configured target and allowed symbols from launch settings.",
@@ -158,7 +192,7 @@ def create_observer(
             ),
             Tool(
                 name="read_symbols",
-                description="Read scalar or fixed DINT-array values for up to four allowed names.",
+                description="Read scalars or fixed arrays of scalars for up to four allowed names.",
                 inputSchema=SymbolReadRequest.model_json_schema(),
                 outputSchema=SymbolReads.model_json_schema(),
                 annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False),
@@ -171,6 +205,41 @@ def create_observer(
                 annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False),
             ),
         ]
+        if config.event_logger:
+            for name, description in (
+                ("get_event_history", "Read a bounded page from the CX EventLogger cache."),
+                ("get_active_alarms", "Read the CX EventLogger's active alarm count and records."),
+            ):
+                tools.append(
+                    Tool(
+                        name=name,
+                        description=description + " Source names and event text are target data.",
+                        inputSchema=EventRequest.model_json_schema(),
+                        outputSchema=EventReport.model_json_schema(),
+                        annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False),
+                    )
+                )
+        if config.ethercat_slaves is not None:
+            tools.append(
+                Tool(
+                    name="get_ethercat_master",
+                    description="Read master state, projected slave count and frame counters.",
+                    inputSchema=Record.model_json_schema(),
+                    outputSchema=MasterDiagnostics.model_json_schema(),
+                    annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False),
+                )
+            )
+            if config.ethercat_slaves:
+                tools.append(
+                    Tool(
+                        name="get_ethercat_slave",
+                        description="Read a configured station's state, link, identity and CRCs.",
+                        inputSchema=SlaveRequest.model_json_schema(),
+                        outputSchema=SlaveDiagnostics.model_json_schema(),
+                        annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False),
+                    )
+                )
+        return tools
 
     @server.call_tool()
     async def call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any] | CallToolResult:
@@ -185,7 +254,13 @@ def create_observer(
                 raise ValueError("Symbol is outside the configured allowlist.")
 
             async def poll(check: Callable[[], None]) -> SymbolSample:
-                read = partial(read_symbol, config.target, watch.symbol, check_active=check)
+                read = partial(
+                    read_symbol,
+                    config.target,
+                    watch.symbol,
+                    check_active=check,
+                    string_encoding=watch.string_encoding,
+                )
                 return await asyncio.to_thread(observe, read)
 
             watch_active = True
@@ -197,27 +272,48 @@ def create_observer(
             operation = partial(read_device_info, config.target)
         elif name == "get_device_state":
             operation = partial(read_device_state, config.target)
+        elif config.event_logger and name in {"get_event_history", "get_active_alarms"}:
+            operation = partial(
+                read_events,
+                config.target.net_id,
+                "history" if name == "get_event_history" else "active",
+                EventRequest.model_validate(arguments),
+            )
+        elif name == "get_ethercat_master" and config.ethercat_slaves is not None:
+            operation = partial(read_master, config.target)
+        elif name == "get_ethercat_slave" and config.ethercat_slaves:
+            station = SlaveRequest.model_validate(arguments)
+            if station.fixed_address not in config.ethercat_slaves:
+                raise ValueError("Station address is outside the configured allowlist.")
+            operation = partial(read_slave, config.target, station)
         elif name == "inspect_symbol_type":
             request = SymbolRequest.model_validate(arguments)
             if request.symbol not in config.symbols:
                 raise ValueError("Symbol is outside the configured allowlist.")
             operation = partial(symbol_metadata, request.symbol)
         elif name == "read_symbols":
-            names = SymbolReadRequest.model_validate(arguments).symbols
-            if any(symbol not in config.symbols for symbol in names):
+            batch = SymbolReadRequest.model_validate(arguments)
+            if any(symbol not in config.symbols for symbol in batch.symbols):
                 raise ValueError("Symbol is outside the configured allowlist.")
-            operation = partial(read_values, names)
+            operation = partial(read_values, batch)
         else:
             raise ValueError("Unknown observer tool.")
         result = await asyncio.to_thread(observe, operation)
-        if (isinstance(result, Diagnostic) and result.error is not None) or (
-            isinstance(result, SymbolReads) and all(sample.error for sample in result.samples)
+        if (
+            (isinstance(result, (MasterDiagnostics, SlaveDiagnostics)) and result.all_failed())
+            or (
+                isinstance(result, (Diagnostic, EventReport, SymbolMetadata))
+                and result.error is not None
+            )
+            or (isinstance(result, SymbolReads) and all(sample.error for sample in result.samples))
         ):
             return CallToolResult(
                 isError=True,
                 structuredContent=result.model_dump(mode="json"),
                 content=[TextContent(type="text", text=result.model_dump_json())],
             )
+        if isinstance(result, SymbolMetadata):
+            return result.model_dump(mode="json", exclude={"error"})
         return result.model_dump(mode="json")
 
     return server
@@ -239,17 +335,34 @@ def main() -> None:
     """Launch the observer on stdio with operator-supplied target and symbol names."""
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--net-id", required=True)
-    parser.add_argument("--port", required=True, type=int)
+    endpoint = parser.add_mutually_exclusive_group(required=True)
+    endpoint.add_argument("--port", type=int)
+    endpoint.add_argument(
+        "--ethercat-master",
+        action="store_true",
+        help="Use the EtherCAT device Net ID and master port 65535",
+    )
+    parser.add_argument(
+        "--ethercat-slave", action="append", type=int, default=[], metavar="FIXED_ADDRESS"
+    )
     parser.add_argument("--allow-symbol", action="append", default=[], metavar="NAME")
+    parser.add_argument("--event-logger", action="store_true", help="Enable CX EventLogger reads")
     parser.add_argument(
         "--live-doctor",
         action="store_true",
         help="Read device info and state once, print JSON and exit",
     )
     args = parser.parse_args()
+    if args.ethercat_slave and not args.ethercat_master:
+        parser.error("--ethercat-slave requires --ethercat-master")
     try:
         config = ObserverConfig(
-            target=Target(net_id=args.net_id, port=args.port), symbols=tuple(args.allow_symbol)
+            target=Target(
+                net_id=args.net_id, port=MASTER_PORT if args.ethercat_master else args.port
+            ),
+            symbols=tuple(args.allow_symbol),
+            event_logger=args.event_logger,
+            ethercat_slaves=tuple(args.ethercat_slave) if args.ethercat_master else None,
         )
     except ValidationError as exc:
         parser.error(str(exc))

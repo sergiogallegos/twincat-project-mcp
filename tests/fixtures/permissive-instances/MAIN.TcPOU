@@ -1,0 +1,9 @@
+<TcPlcObject><POU Name="MAIN">
+  <Declaration><![CDATA[PROGRAM MAIN
+VAR
+    Feed : FB_Station;
+    Transfer : FB_Station;
+END_VAR]]></Declaration>
+  <Implementation><ST><![CDATA[Feed();
+Transfer();]]></ST></Implementation>
+</POU></TcPlcObject>

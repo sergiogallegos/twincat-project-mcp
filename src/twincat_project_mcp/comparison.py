@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import Field
 
-from twincat_project_mcp.catalog import Member, ProjectCatalog
+from twincat_project_mcp.catalog import MappingLink, Member, ProjectCatalog, TmcSymbol
 from twincat_project_mcp.core import Record, Section, Source, compare
 from twincat_project_mcp.snapshot import FileRow, Reference
 
@@ -167,6 +167,11 @@ class _Side:
                 parent = row.locator.rpartition("/")[0]
                 path = paths.get((owner, file, parent), ()) + ((row.kind, row.name),)
                 paths[owner, file, row.locator] = path
+            elif isinstance(row.details, MappingLink):
+                link = row.details
+                path = ((link.owner_a, link.var_a), (link.owner_b, link.var_b))
+            elif isinstance(row.details, TmcSymbol):
+                path = ((row.details.module, row.details.data_area), (row.kind, row.name))
             else:
                 path = ((row.kind, row.locator),)
             self.members[owner, file, row.category, path].append(row)
@@ -223,7 +228,7 @@ def _members(left: _Side, right: _Side) -> Iterator[MemberDiff]:
         if a.source.sha256 == b.source.sha256:
             continue
         sections_a, sections_b = left.sections(a), right.sections(b)
-        fields = ("name", "namespace", "default_resolution", "resolution", "conditional")
+        fields = ("name", "namespace", "default_resolution", "resolution", "conditional", "details")
         if sections_a != sections_b or any(getattr(a, f) != getattr(b, f) for f in fields):
             yield MemberDiff(before=a, after=b)
 

@@ -1,0 +1,15 @@
+<TcSmProject>
+  <Project>
+    <Plc>
+      <Project PrjFilePath="Cell.plcproj" TmcFilePath="Generated/Cell.tmc"/>
+    </Plc>
+  </Project>
+  <Mappings>
+    <OwnerA Name="TIPC^Cell^Instance">
+      <OwnerB Name="TIID^Bus^Inputs">
+        <Link VarA="Inputs^Signals.Ready" VarB="Channel 1^Input" Size="1"/>
+        <Link VarA="Inputs^Signals.Clear" VarB="Channel 2^Input"/>
+      </OwnerB>
+    </OwnerA>
+  </Mappings>
+</TcSmProject>

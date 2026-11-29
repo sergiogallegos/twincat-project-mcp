@@ -1,0 +1,6 @@
+<TcPlcObject>
+  <GVL Name="Signals"><Declaration>VAR_GLOBAL
+    Ready AT %I* : BOOL;
+    Clear AT %I* : BOOL;
+END_VAR</Declaration></GVL>
+</TcPlcObject>

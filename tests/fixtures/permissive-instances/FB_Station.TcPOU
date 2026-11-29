@@ -1,0 +1,11 @@
+<TcPlcObject><POU Name="FB_Station">
+  <Declaration><![CDATA[FUNCTION_BLOCK FB_Station
+VAR_INPUT
+    MaterialPresent : BOOL;
+    DriveReady : BOOL;
+END_VAR
+VAR_OUTPUT
+    CanStart : BOOL;
+END_VAR]]></Declaration>
+  <Implementation><ST><![CDATA[CanStart := MaterialPresent AND DriveReady;]]></ST></Implementation>
+</POU></TcPlcObject>

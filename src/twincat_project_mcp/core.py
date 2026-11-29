@@ -17,6 +17,7 @@ from twincat_project_mcp.local_files import read_local
 from twincat_project_mcp.paging import decode_cursor, encode_cursor
 
 MAX_BYTES = 2 * 1024 * 1024
+MAX_ARRAY_DIMENSIONS = 16
 FORMATS = (".tsproj", ".plcproj", ".tcpou", ".tcgvl", ".tcdut")
 MSBUILD = "{http://schemas.microsoft.com/developer/msbuild/2003}"
 

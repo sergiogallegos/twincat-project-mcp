@@ -11,7 +11,7 @@ import pytest
 from mcp import ClientSession, StdioServerParameters, stdio_client
 from mcp.shared.memory import create_connected_server_and_client_session
 
-from twincat_project_mcp import observer
+from twincat_project_mcp import ads_diagnostics, observer
 from twincat_project_mcp.ads import Target
 from twincat_project_mcp.observer import ObserverConfig, SymbolMetadata, create_observer
 
@@ -118,7 +118,7 @@ def test_only_authorized_calls_use_the_adapter(monkeypatch: pytest.MonkeyPatch) 
             PLCTYPE_STRING=str,
         )
 
-    monkeypatch.setattr(observer, "load_pyads", load)
+    monkeypatch.setattr(ads_diagnostics, "load_pyads", load)
     config = ObserverConfig(target=TARGET, symbols=(SYMBOL, "MAIN.Unavailable"))
 
     async def check() -> None:
@@ -139,9 +139,18 @@ def test_only_authorized_calls_use_the_adapter(monkeypatch: pytest.MonkeyPatch) 
                 ("inspect_symbol_type", {"symbol": "MAIN.*"}),
                 ("inspect_symbol_type", {"symbol": SYMBOL + "\0other"}),
             ]:
-                assert (await client.call_tool(name, args)).isError
+                denied = await client.call_tool(name, args)
+                assert denied.isError and denied.structuredContent is None
             assert events == []
             result = await client.call_tool("inspect_symbol_type", {"symbol": SYMBOL})
+            assert result.structuredContent is not None
+            assert set(result.structuredContent) == {
+                "target",
+                "symbol",
+                "declared_type",
+                "size_bytes",
+                "host_observed_at",
+            }
             metadata = SymbolMetadata.model_validate(result.structuredContent)
             assert metadata.target == TARGET and metadata.symbol == SYMBOL
             assert metadata.declared_type == "ARRAY [0..2] OF DINT"
@@ -153,10 +162,82 @@ def test_only_authorized_calls_use_the_adapter(monkeypatch: pytest.MonkeyPatch) 
             assert events == expected
             now += 1
             failed = await client.call_tool("inspect_symbol_type", {"symbol": "MAIN.Unavailable"})
-            assert failed.isError and failed.structuredContent is None and events[-1] == "closed"
+            assert failed.isError and events[-1] == "closed"
+            metadata = SymbolMetadata.model_validate(failed.structuredContent)
+            assert metadata.symbol == "MAIN.Unavailable" and metadata.target == TARGET
+            assert metadata.declared_type is metadata.size_bytes is None
+            assert metadata.error and (metadata.error.stage, metadata.error.kind) == (
+                "read_reply",
+                "io_error",
+            )
             now += 1
             assert not (await client.call_tool("inspect_symbol_type", {"symbol": SYMBOL})).isError
             assert events[-5:] == expected
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize(
+    ("stage", "code", "kind"),
+    [
+        ("load_library", None, "local_setup"),
+        ("read_reply", 0x98110710, "symbol_not_found"),
+        ("read_reply", 0x711, "symbol_version_invalid"),
+        ("read_reply", 0x745, "timeout"),
+        ("close_connection", 0x706, "ads_error"),
+    ],
+)
+def test_metadata_error_preserves_stage_and_observed_layout(
+    monkeypatch: pytest.MonkeyPatch,
+    stage: str,
+    code: int | None,
+    kind: str,
+) -> None:
+    class NativeError(Exception):
+        err_code = code
+
+    class Connection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            if stage == "close_connection":
+                raise NativeError()
+
+        def set_timeout(self, _):
+            pass
+
+        def read_write(self, *_args, **_kwargs):
+            if stage == "read_reply":
+                raise NativeError()
+            return SimpleNamespace(symbol_type="DINT", size=4)
+
+    def load():
+        if stage == "load_library":
+            raise ImportError("missing test adapter")
+        return SimpleNamespace(
+            Connection=lambda *_: Connection(),
+            constants=SimpleNamespace(ADSIGRP_SYM_INFOBYNAMEEX=0xF009),
+            structs=SimpleNamespace(SAdsSymbolEntry=object),
+            PLCTYPE_STRING=str,
+        )
+
+    monkeypatch.setattr(ads_diagnostics, "load_pyads", load)
+
+    async def check() -> None:
+        config = ObserverConfig(target=TARGET, symbols=(SYMBOL,))
+        async with create_connected_server_and_client_session(create_observer(config)) as client:
+            result = await client.call_tool("inspect_symbol_type", {"symbol": SYMBOL})
+            assert result.isError
+            metadata = SymbolMetadata.model_validate(result.structuredContent)
+            assert metadata.target == TARGET and metadata.symbol == SYMBOL
+            assert metadata.error and metadata.error.native_code == code
+            assert (metadata.error.kind, metadata.error.stage) == (kind, stage)
+            assert metadata.host_observed_at.utcoffset() is not None
+            if stage == "close_connection":
+                assert (metadata.declared_type, metadata.size_bytes) == ("DINT", 4)
+            else:
+                assert metadata.declared_type is metadata.size_bytes is None
 
     asyncio.run(check())
 

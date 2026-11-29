@@ -33,7 +33,7 @@ twincat-ads-observer = "twincat_project_mcp.observer:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-twincat_project_mcp = ["samples/*.TcPOU", "samples/PermissiveCell/*.tsproj", "samples/PermissiveCell/*/*.plcproj", "samples/PermissiveCell/*/*.TcGVL", "samples/PermissiveCell/*/*.TcPOU"]
+twincat_project_mcp = ["eventlogger.ps1", "samples/*.TcPOU", "samples/PermissiveCell/*.tsproj", "samples/PermissiveCell/*/*.plcproj", "samples/PermissiveCell/*/*.TcGVL", "samples/PermissiveCell/*/*.TcPOU"]
 
 [tool.ruff]
 target-version = "py312"

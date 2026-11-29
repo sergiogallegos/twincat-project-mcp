@@ -46,6 +46,7 @@ Status = Literal[
     "unsupported_reference",
     "conditional_reference",
     "invalid_project",
+    "limit_exceeded",
     "unavailable",
 ]
 
@@ -136,6 +137,8 @@ def inventory(project: CapturedProject, request: InventoryRequest) -> InventoryP
 def _declarations(xml: Element, suffix: str) -> Iterator[tuple[str, str, Status]]:
     if suffix == ".tsproj":
         for i, node in enumerate(xml.findall("Project/Plc/Project")):
+            if "TmcFilePath" in node.attrib:
+                yield f"Plc/Project[{i}]/@TmcFilePath", node.attrib["TmcFilePath"], "captured"
             if target := node.get("PrjFilePath"):
                 yield f"Plc/Project[{i}]/@PrjFilePath", target, "captured"
             elif target := node.get("File"):
@@ -146,6 +149,8 @@ def _declarations(xml: Element, suffix: str) -> Iterator[tuple[str, str, Status]
     if suffix == ".xti":
         for project in xml.findall("Project"):
             yield "Project[0]/@PrjFilePath", project.attrib["PrjFilePath"], "captured"
+            if "TmcFilePath" in project.attrib:
+                yield "Project[0]/@TmcFilePath", project.attrib["TmcFilePath"], "captured"
         return
     if suffix != ".plcproj":
         return
@@ -153,15 +158,18 @@ def _declarations(xml: Element, suffix: str) -> Iterator[tuple[str, str, Status]
     for i, group in enumerate(xml):
         if group.tag == ns + "ItemGroup":
             for j, item in enumerate(group):
-                if item.tag != ns + "Compile":
-                    continue
                 target = item.get("Include", "")
+                kind = item.tag.removeprefix(ns)
+                if item.tag != ns + "Compile" and not (
+                    item.tag == ns + "None" and PureWindowsPath(target).suffix.lower() == ".tmc"
+                ):
+                    continue
                 status: Status = "captured"
                 if "Condition" in group.attrib or "Condition" in item.attrib:
                     status = "conditional_reference"
                 elif set(item.attrib) - {"Include"} or not target:
                     status = "unsupported_reference"
-                yield f"ItemGroup[{i}]/Compile[{j}]", target, status
+                yield f"ItemGroup[{i}]/{kind}[{j}]", target, status
         elif group.tag in {ns + "Import", ns + "Choose", ns + "ImportGroup"}:
             yield (
                 f"{group.tag.removeprefix(ns)}[{i}]",
@@ -234,12 +242,14 @@ class _Capture:
             return self.files[key][2]
         if len(self.files) >= MAX_FILES:
             raise ValueError("limit_exceeded: too many captured files")
+        suffix = path.suffix.lower()
+        if suffix == ".tmc" and checked_stat(path).st_size > MAX_BYTES:
+            return "limit_exceeded"
         data = read_local(path, min(MAX_BYTES, MAX_TOTAL_BYTES - self.total_size))
         self.total_size += len(data)
-        suffix = path.suffix.lower()
         row = FileRow(path=key, role=suffix[1:], size=len(data), sha256=sha256(data).hexdigest())
         self.files[key] = (row, data, "captured")
-        if suffix not in FORMATS and suffix != ".xti":
+        if suffix not in FORMATS and suffix not in {".xti", ".tmc"}:
             # TcTTO and TcIO are evidence bytes. Object projection belongs to the reader layer.
             return "captured"
         try:
@@ -248,11 +258,17 @@ class _Capture:
                 nodes = xml.findall("Project")
                 if xml.tag != "TcSmItem" or len(nodes) != 1 or not nodes[0].get("PrjFilePath"):
                     raise ValueError("invalid_project: unsupported split PLC descriptor")
+            elif suffix == ".tmc":
+                if xml.tag != "TcModuleClass":
+                    raise ValueError("invalid_project: expected TcModuleClass")
             elif entry:
                 self.entry = project_document(path, data, xml)
             else:
                 project_document(path, data, xml)
         except ValueError as exc:
+            if suffix == ".tmc" and str(exc).startswith("limit_exceeded:"):
+                self.files[key] = (row, data, "limit_exceeded")
+                return "limit_exceeded"
             if entry or not str(exc).startswith("invalid_project:"):
                 raise
             self.files[key] = (row, data, "invalid_project")
@@ -265,6 +281,8 @@ class _Capture:
             allowed = PLC_SOURCES
             if suffix in {".tsproj", ".xti"}:
                 allowed = {".xti"} if split else {".plcproj"}
+            if locator.endswith("/@TmcFilePath") or "/None[" in locator:
+                allowed = {".tmc"}
             declared = PureWindowsPath(target)
             resolved = None
             depth = len(path.parent.relative_to(self.root).parts)

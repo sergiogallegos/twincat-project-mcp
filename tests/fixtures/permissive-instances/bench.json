@@ -1,0 +1,16 @@
+{
+  "deployment": {
+    "target": {"net_id": "192.0.2.9.1.1", "port": 851},
+    "snapshot_sha256": "a9eee1678fb45b7ec089770d10e105e41ddee90c7a935cc49be5fff8888293f2"
+  },
+  "named_bool_reads": {
+    "MAIN.Feed.MaterialPresent": true,
+    "MAIN.Feed.DriveReady": true,
+    "MAIN.Transfer.MaterialPresent": true,
+    "MAIN.Transfer.DriveReady": false
+  },
+  "independent_panel": {
+    "bit_order_lsb_first": ["MaterialPresent", "DriveReady", "CanStart"],
+    "station_words": {"MAIN.Feed": 7, "MAIN.Transfer": 1}
+  }
+}
