@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject><POU Name="MAIN">
+  <Declaration><![CDATA[PROGRAM MAIN
+VAR
+    ready : BOOL;
+END_VAR]]></Declaration>
+  <Implementation><ST><![CDATA[ready := TRUE;]]></ST></Implementation>
+</POU></TcPlcObject>
