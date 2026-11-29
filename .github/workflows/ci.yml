@@ -70,4 +70,4 @@ jobs:
       - name: Verify clean uninstall on the disposable runner
         run: |
           python -m pip uninstall -y twincat-project-mcp
-          python -c "from importlib.util import find_spec; from shutil import which; assert find_spec('twincat_project_mcp') is None; assert all(which(n) is None for n in ('twincat-project-mcp', 'twincat-project-mcp-doctor', 'twincat-carton-probe'))"
+          python -c "from importlib.util import find_spec; from shutil import which; assert find_spec('twincat_project_mcp') is None; assert all(which(n) is None for n in ('twincat-project-mcp', 'twincat-project-mcp-doctor', 'twincat-carton-probe', 'twincat-ads-observer'))"

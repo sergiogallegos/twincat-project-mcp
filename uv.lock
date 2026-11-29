@@ -792,6 +792,7 @@ name = "twincat-project-mcp"
 version = "0.1.0a1"
 source = { editable = "." }
 dependencies = [
+    { name = "anyio" },
     { name = "defusedxml" },
     { name = "mcp" },
     { name = "pydantic" },
@@ -812,6 +813,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "anyio", specifier = ">=4.5" },
     { name = "defusedxml", specifier = ">=0.7.1,<1" },
     { name = "mcp", specifier = ">=1.26,<2" },
     { name = "pyads", marker = "sys_platform == 'win32' and extra == 'ads'", specifier = ">=3.4,<4" },

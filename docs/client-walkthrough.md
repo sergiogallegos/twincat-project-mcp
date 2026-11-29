@@ -63,3 +63,46 @@ The Windows checks on 28 November 2026 used the installed Python 3.12 wheel, an 
 | --- | --- | --- |
 | Codex CLI 0.172.0 | Passed. Its MCP calls found and read Packaging declaration line 3 and implementation line 2. | Passed. It cited declaration line 3, identified the missing compile item and reported the assignment condition as unknown. |
 | Claude Code 2.1.195 | Pending. The CLI reported that sign-in was required before answering. | Pending. |
+
+## Ask about CartonPLC source and live status
+
+On the Windows engineering PC, use the installed wheel from the first section and the existing route to the designated demo CX. Run these PowerShell commands from the repository root, substituting your saved project path if the public demo is elsewhere.
+
+```powershell
+uv pip install --python .venv-example/Scripts/python.exe "pyads==3.6.0"
+$sourceExe = (Get-Item .venv-example/Scripts/twincat-project-mcp.exe).FullName
+$observerExe = (Get-Item .venv-example/Scripts/twincat-ads-observer.exe).FullName
+$project = (Get-Item ../demo-twincat/plc/CartonCell.tsproj).FullName
+$netId = Read-Host 'AMS Net ID from the designated CX route'
+```
+
+Register the two servers in the client you plan to test. The verified runtime used port 851. The observer's allowlist contains one symbol. Passing the engineering shell's `TWINCAT3DIR` lets the observer locate the Windows ADS library.
+
+**Codex CLI**
+
+```powershell
+codex mcp add carton_source -- "$sourceExe" --project "$project"
+codex mcp add carton_observer --env "TWINCAT3DIR=$env:TWINCAT3DIR" -- "$observerExe" --net-id "$netId" --port 851 --allow-symbol GVL_HMI.Status
+```
+
+**Claude Code**
+
+```powershell
+claude mcp add --scope local carton_source -- "$sourceExe" --project "$project"
+claude mcp add --scope local carton_observer --env "TWINCAT3DIR=$env:TWINCAT3DIR" -- "$observerExe" --net-id "$netId" --port 851 --allow-symbol GVL_HMI.Status
+```
+
+Start a fresh session and ask the same question in each case.
+
+> Where does CartonPLC publish its heartbeat, is it advancing now, and what PackML state is it reporting? Use the source MCP to cite the owning PLC, relative files, section-relative lines and hashes. If the observer is available, watch `GVL_HMI.Status` for five samples one second apart. Check the declared layout, byte size and protocol signature before decoding. Report UTC times, heartbeat values, sample quality and PackML state. Identify any missing evidence.
+
+For the observer-unavailable case, remove only the observer registration with `codex mcp remove carton_observer` or `claude mcp remove --scope local carton_observer`. Start a fresh session and repeat the question. The source server can still locate the increment and publication. Current heartbeat movement and PackML state require new live samples. The source snapshot and deployed revision have separate identities. [Saved source locations and status layout](bench-verification.md#saved-source-used-to-interpret-the-status)
+
+### CartonPLC client results
+
+On 29 November 2026 UTC, the Windows checks used wheel `0.1.0a1` (SHA-256 `9096459b4c438f9f37a42d84eae880149134952548da86c4e3e704dcd52bf9ec`), MCP SDK 1.26.0, pyads 3.6.0 and demo checkout `172b616`. The connected configuration selected the same CX50x0-family bench target and port 851 as the earlier physical watch. The deployed revision remains unknown. [Physical watch evidence](bench-verification.md#five-sample-watch-on-the-physical-cx)
+
+| Client | Source and observer configured | Source only |
+| --- | --- | --- |
+| Codex CLI 0.172.0 | **Failed.** Two fresh `codex exec` sessions answered without calling either MCP. Neither produced source citations or live samples. A separate Codex app-server discovery check listed all five source tools and six observer tools, including `watch_symbol`. The cause of the missing calls is unknown. | **Passed.** A fresh session called the source MCP, cited `GVL_HMI` declaration line 5 and `PublishStatus` implementation lines 13 and 17 with matching file and snapshot hashes, and reported current heartbeat movement and PackML state as unknown. |
+| Claude Code 2.1.195 | **Pending sign-in.** The Windows CLI reported that it was signed out. | **Pending sign-in.** |

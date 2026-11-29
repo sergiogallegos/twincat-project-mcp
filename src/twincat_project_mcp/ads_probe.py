@@ -1,34 +1,15 @@
 """Read two CartonPLC status samples over an existing Windows TwinCAT route."""
 
 import argparse
-import re
-import sys
 import time
 from datetime import UTC, datetime
 from typing import Literal
 
-from pydantic import Field, field_validator
-
+from twincat_project_mcp.ads import Target as Target
+from twincat_project_mcp.ads import load_pyads
 from twincat_project_mcp.core import Record
 
 SYMBOL = "GVL_HMI.Status"
-
-
-class Target(Record):
-    """Operator-selected AMS endpoint."""
-
-    net_id: str
-    port: int = Field(ge=1, le=65535)
-
-    @field_validator("net_id")
-    @classmethod
-    def validate_net_id(cls, value: str) -> str:
-        """Validate the six decimal octets of an AMS Net ID."""
-        if not re.fullmatch(r"[0-9]{1,3}(\.[0-9]{1,3}){5}", value) or any(
-            int(octet) > 255 for octet in value.split(".")
-        ):
-            raise ValueError("expected an AMS Net ID with six decimal octets")
-        return value
 
 
 class Sample(Record):
@@ -86,13 +67,7 @@ def observe(target: Target) -> Observation:
         ValueError: The symbol layout differs from the expected status block.
         OSError: The ADS request failed.
     """
-    if sys.platform != "win32":
-        raise RuntimeError("This bench probe requires the Windows TwinCAT router.")
-    try:
-        import pyads  # pyright: ignore[reportMissingImports]
-    except (ImportError, OSError) as exc:
-        raise RuntimeError("Install the ads extra and Windows TwinCAT ADS library.") from exc
-
+    pyads = load_pyads()
     with pyads.Connection(target.net_id, target.port) as plc:
         plc.set_timeout(5000)
         declared = plc.get_symbol(SYMBOL).symbol_type

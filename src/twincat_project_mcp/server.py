@@ -19,6 +19,7 @@ from twincat_project_mcp.catalog import (
     ProjectMatches,
     build_catalog,
 )
+from twincat_project_mcp.comparison import ComparisonRequest, ProjectComparison, compare_catalogs
 from twincat_project_mcp.core import (
     FORMATS,
     Comparison,
@@ -42,6 +43,8 @@ from twincat_project_mcp.snapshot import (
     CapturedProject,
     capture_project,
 )
+
+DEFAULT_COMPARISON_PAGE = ComparisonRequest()
 
 
 class Capabilities(Record):
@@ -72,7 +75,7 @@ class InspectionFailure(Record):
 class InspectionServer(FastMCP):
     """Supply structured errors at the SDK dispatch boundary, including invalid inputs."""
 
-    def __init__(self, source: Source) -> None:
+    def __init__(self, source: Source, graph_comparison: bool = False) -> None:
         instructions = (
             "Inspect the saved launch snapshot. Use get_project for its identity, list_inventory "
             "with kind=projects for PLC paths, and search_project with that PLC filter. Verify a "
@@ -84,6 +87,7 @@ class InspectionServer(FastMCP):
         )
         super().__init__("twincat-project-mcp", instructions=instructions)
         self.source = source
+        self.graph_comparison = graph_comparison
 
     def _failure(self, code: ErrorCode, hint: str) -> CallToolResult:
         payload = InspectionFailure(error=ErrorDetail(code=code, hint=hint, source=self.source))
@@ -98,7 +102,14 @@ class InspectionServer(FastMCP):
         self, name: str, arguments: dict[str, Any]
     ) -> Sequence[ContentBlock] | dict[str, Any] | CallToolResult:
         """Dispatch a tool, preserving its success schema and formatting expected failures."""
-        if name in {"list_inventory", "read_object", "search_project"}:
+        if name == "compare_projects" and self.graph_comparison:
+            if arguments and (
+                set(arguments) != {"request"} or not isinstance(arguments["request"], dict)
+            ):
+                return self._failure(
+                    "invalid_request", "Omit arguments or pass one request object."
+                )
+        elif name in {"list_inventory", "read_object", "search_project"}:
             if set(arguments) != {"request"} or not isinstance(arguments.get("request"), dict):
                 return self._failure("invalid_request", "Pass one object under the request key.")
         elif name in {"get_project", "get_capabilities", "compare_projects"} and arguments:
@@ -137,7 +148,10 @@ def create_server(
     hints = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
     graph = project if isinstance(project, CapturedProject) else None
     entry = project.entry if isinstance(project, CapturedProject) else project
-    app = InspectionServer(entry.source)
+    app = InspectionServer(
+        entry.source, graph is not None and isinstance(candidate, CapturedProject)
+    )
+    catalog = build_catalog(graph) if graph is not None else None
 
     @app.tool(annotations=hints)
     def get_capabilities() -> Capabilities:
@@ -161,8 +175,7 @@ def create_server(
             )
         return result
 
-    if graph is not None:
-        catalog = build_catalog(graph)
+    if catalog is not None:
 
         @app.tool(annotations=hints)
         def list_inventory(request: CatalogRequest) -> CatalogPage:
@@ -190,7 +203,16 @@ def create_server(
             """Search the selected object's top-level declaration and ST body for a literal."""
             return search(entry, request)
 
-    if candidate is not None:
+    if catalog is not None and isinstance(candidate, CapturedProject):
+        candidate_catalog = build_catalog(candidate)
+
+        @app.tool(name="compare_projects", annotations=hints)
+        def compare_graphs(
+            request: ComparisonRequest = DEFAULT_COMPARISON_PAGE,
+        ) -> ProjectComparison:
+            """Compare the captured graphs, PLC declarations and source. Page with next_offset."""
+            return compare_catalogs(catalog, candidate_catalog, request)
+    elif candidate is not None:
         right = candidate.entry if isinstance(candidate, CapturedProject) else candidate
 
         @app.tool(annotations=hints)

@@ -11,7 +11,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE"]
-dependencies = ["defusedxml>=0.7.1,<1", "mcp>=1.26,<2", "pydantic>=2.11,<3"]
+dependencies = ["anyio>=4.5", "defusedxml>=0.7.1,<1", "mcp>=1.26,<2", "pydantic>=2.11,<3"]
 
 [project.optional-dependencies]
 ads = ["pyads>=3.4,<4; sys_platform == 'win32'"]
@@ -27,6 +27,7 @@ dev = ["pytest>=8,<10", "ruff>=0.11,<1", "pyright>=1.1.400,<2", "types-defusedxm
 twincat-project-mcp = "twincat_project_mcp.server:main"
 twincat-project-mcp-doctor = "twincat_project_mcp.doctor:main"
 twincat-carton-probe = "twincat_project_mcp.ads_probe:main"
+twincat-ads-observer = "twincat_project_mcp.observer:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
